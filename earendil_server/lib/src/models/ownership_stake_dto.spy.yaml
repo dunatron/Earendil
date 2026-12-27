@@ -1,0 +1,11 @@
+class: OwnershipStakeDto
+fields:
+  ownerId: UuidValue
+  ownerName: String
+  ownerKind: EntityKind
+  effectiveMinPct: double
+  effectiveMaxPct: double
+  isUbo: bool
+  isConfirmedUbo: bool
+  isTerminalOwner: bool
+  pathCount: int

@@ -1,0 +1,9 @@
+class: PersonCompanyLinkDto
+fields:
+  companyId: UuidValue
+  companyName: String
+  jurisdiction: String
+  isDirectorOrOfficer: bool
+  effectiveMinPct: double
+  effectiveMaxPct: double
+  isUbo: bool

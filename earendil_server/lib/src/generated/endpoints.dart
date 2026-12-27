@@ -10,6 +10,7 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:earendil_server/src/generated/entity_kind.dart' as _i69y7zhs;
 import 'package:earendil_server/src/generated/identifier_scheme.dart'
     as _i09pz4kd;
 import 'package:serverpod/serverpod.dart' as _is;
@@ -400,6 +401,147 @@ class Endpoints extends _is.EndpointDispatch {
                         scheme: params['scheme'],
                         value: params['value'],
                       ),
+        ),
+        'searchEntities': _is.MethodConnector(
+          name: 'searchEntities',
+          params: {
+            'query': _is.ParameterDescription(
+              name: 'query',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'country': _is.ParameterDescription(
+              name: 'country',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'scheme': _is.ParameterDescription(
+              name: 'scheme',
+              type: _is.getType<_i09pz4kd.IdentifierScheme?>(),
+              nullable: true,
+            ),
+            'kind': _is.ParameterDescription(
+              name: 'kind',
+              type: _is.getType<_i69y7zhs.EntityKind?>(),
+              nullable: true,
+            ),
+            'includeLiveGleif': _is.ParameterDescription(
+              name: 'includeLiveGleif',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+            'limit': _is.ParameterDescription(
+              name: 'limit',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .searchEntities(
+                        session,
+                        query: params['query'],
+                        country: params['country'],
+                        scheme: params['scheme'],
+                        kind: params['kind'],
+                        includeLiveGleif: params['includeLiveGleif'],
+                        limit: params['limit'],
+                      ),
+        ),
+        'getEntityDossier': _is.MethodConnector(
+          name: 'getEntityDossier',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'hydrateLive': _is.ParameterDescription(
+              name: 'hydrateLive',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .getEntityDossier(
+                        session,
+                        entityId: params['entityId'],
+                        hydrateLive: params['hydrateLive'],
+                      ),
+        ),
+        'getOwnershipGraph': _is.MethodConnector(
+          name: 'getOwnershipGraph',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'asOf': _is.ParameterDescription(
+              name: 'asOf',
+              type: _is.getType<DateTime?>(),
+              nullable: true,
+            ),
+            'hydrateLive': _is.ParameterDescription(
+              name: 'hydrateLive',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .getOwnershipGraph(
+                        session,
+                        entityId: params['entityId'],
+                        asOf: params['asOf'],
+                        hydrateLive: params['hydrateLive'],
+                      ),
+        ),
+        'listConnectorStatuses': _is.MethodConnector(
+          name: 'listConnectorStatuses',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .listConnectorStatuses(session),
+        ),
+        'getStats': _is.MethodConnector(
+          name: 'getStats',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .getStats(session),
+        ),
+        'ensureShowcaseSeeded': _is.MethodConnector(
+          name: 'ensureShowcaseSeeded',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .ensureShowcaseSeeded(session),
         ),
       },
     );

@@ -1,0 +1,9 @@
+class: ConnectorStatusDto
+fields:
+  registryId: String
+  displayName: String
+  licenseId: String
+  isConfigured: bool
+  statusLabel: String
+  supportedSchemes: List<String>
+  notes: String

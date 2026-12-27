@@ -1,0 +1,6 @@
+class: EntitySearchResultDto
+fields:
+  entity: CanonicalEntity
+  identifiers: List<EntityIdentifier>
+  parentCount: int
+  childCount: int

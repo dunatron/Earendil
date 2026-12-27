@@ -1,0 +1,10 @@
+class: TransparencyStatsDto
+fields:
+  canonicalEntities: int
+  corporateEntities: int
+  naturalPersons: int
+  identifiers: int
+  sourceAssertions: int
+  ownershipEdges: int
+  activeConnectors: int
+  totalConnectors: int
