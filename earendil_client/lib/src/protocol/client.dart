@@ -395,7 +395,7 @@ class EndpointTransparency extends _isc.EndpointRef {
     },
   );
 
-  /// Searches persisted entities and optionally queries live GLEIF API to enrich Postgres.
+  /// Searches persisted entities and queries live GLEIF + configured/sandbox connectors.
   _ida.Future<List<_i9fv6tyk.EntitySearchResultDto>> searchEntities({
     required String query,
     String? country,
@@ -444,7 +444,15 @@ class EndpointTransparency extends _isc.EndpointRef {
     },
   );
 
-  /// Lists all official open connectors and their live configuration status.
+  /// Exports a structured, SHA-256 provenance-verified JSON transparency dossier.
+  _ida.Future<String?> exportDossierJson({required _isc.UuidValue entityId}) =>
+      caller.callServerEndpoint<String?>(
+        'transparency',
+        'exportDossierJson',
+        {'entityId': entityId},
+      );
+
+  /// Lists all official open connectors and their Live vs Sandbox Mock status.
   _ida.Future<List<_iy9jbq58.ConnectorStatusDto>> listConnectorStatuses() =>
       caller.callServerEndpoint<List<_iy9jbq58.ConnectorStatusDto>>(
         'transparency',
@@ -460,7 +468,15 @@ class EndpointTransparency extends _isc.EndpointRef {
         {},
       );
 
-  /// Idempotently hydrates real public GLEIF corporate groups on first visit.
+  /// Idempotently seeds the cross-border NZ/AU/UK sandbox group.
+  _ida.Future<List<_i9fv6tyk.EntitySearchResultDto>> seedSandboxDemo() =>
+      caller.callServerEndpoint<List<_i9fv6tyk.EntitySearchResultDto>>(
+        'transparency',
+        'seedSandboxDemo',
+        {},
+      );
+
+  /// Idempotently hydrates live GLEIF groups + sandbox demo group on first visit.
   _ida.Future<List<_i9fv6tyk.EntitySearchResultDto>> ensureShowcaseSeeded() =>
       caller.callServerEndpoint<List<_i9fv6tyk.EntitySearchResultDto>>(
         'transparency',

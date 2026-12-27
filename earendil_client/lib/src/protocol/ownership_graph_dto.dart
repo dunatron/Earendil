@@ -18,6 +18,7 @@ import 'officer_appointment_dto.dart' as _ixd3sbra;
 import 'ownership_edge.dart' as _i9kglnfz;
 import 'ownership_stake_dto.dart' as _ie0mmp60;
 import 'person_company_link_dto.dart' as _irue1m28;
+import 'shared_connection_dto.dart' as _iy242emr;
 
 abstract class OwnershipGraphDto
     implements _isc.SerializableModel, _isc.ProtocolSerialization {
@@ -30,7 +31,10 @@ abstract class OwnershipGraphDto
     required this.ubos,
     required this.officers,
     required this.personCompanies,
+    required this.sharedConnections,
     required this.detectedCyclesCount,
+    required this.isSandboxData,
+    required this.provenanceRegistries,
     required this.asOf,
   });
 
@@ -43,7 +47,10 @@ abstract class OwnershipGraphDto
     required List<_ie0mmp60.OwnershipStakeDto> ubos,
     required List<_ixd3sbra.OfficerAppointmentDto> officers,
     required List<_irue1m28.PersonCompanyLinkDto> personCompanies,
+    required List<_iy242emr.SharedConnectionDto> sharedConnections,
     required int detectedCyclesCount,
+    required bool isSandboxData,
+    required List<String> provenanceRegistries,
     required DateTime asOf,
   }) = _OwnershipGraphDtoImpl;
 
@@ -77,7 +84,17 @@ abstract class OwnershipGraphDto
           .deserialize<List<_irue1m28.PersonCompanyLinkDto>>(
             jsonSerialization['personCompanies'],
           ),
+      sharedConnections: _ipm9jxgq.Protocol()
+          .deserialize<List<_iy242emr.SharedConnectionDto>>(
+            jsonSerialization['sharedConnections'],
+          ),
       detectedCyclesCount: jsonSerialization['detectedCyclesCount'] as int,
+      isSandboxData: _isc.BoolJsonExtension.fromJson(
+        jsonSerialization['isSandboxData'],
+      ),
+      provenanceRegistries: _ipm9jxgq.Protocol().deserialize<List<String>>(
+        jsonSerialization['provenanceRegistries'],
+      ),
       asOf: _isc.DateTimeJsonExtension.fromJson(jsonSerialization['asOf']),
     );
   }
@@ -98,7 +115,13 @@ abstract class OwnershipGraphDto
 
   List<_irue1m28.PersonCompanyLinkDto> personCompanies;
 
+  List<_iy242emr.SharedConnectionDto> sharedConnections;
+
   int detectedCyclesCount;
+
+  bool isSandboxData;
+
+  List<String> provenanceRegistries;
 
   DateTime asOf;
 
@@ -114,7 +137,10 @@ abstract class OwnershipGraphDto
     List<_ie0mmp60.OwnershipStakeDto>? ubos,
     List<_ixd3sbra.OfficerAppointmentDto>? officers,
     List<_irue1m28.PersonCompanyLinkDto>? personCompanies,
+    List<_iy242emr.SharedConnectionDto>? sharedConnections,
     int? detectedCyclesCount,
+    bool? isSandboxData,
+    List<String>? provenanceRegistries,
     DateTime? asOf,
   });
   @override
@@ -129,7 +155,12 @@ abstract class OwnershipGraphDto
       'ubos': ubos.toJson(valueToJson: (v) => v.toJson()),
       'officers': officers.toJson(valueToJson: (v) => v.toJson()),
       'personCompanies': personCompanies.toJson(valueToJson: (v) => v.toJson()),
+      'sharedConnections': sharedConnections.toJson(
+        valueToJson: (v) => v.toJson(),
+      ),
       'detectedCyclesCount': detectedCyclesCount,
+      'isSandboxData': isSandboxData,
+      'provenanceRegistries': provenanceRegistries.toJson(),
       'asOf': asOf.toJson(),
     };
   }
@@ -150,7 +181,12 @@ abstract class OwnershipGraphDto
       'personCompanies': personCompanies.toJson(
         valueToJson: (v) => v.toJsonForProtocol(),
       ),
+      'sharedConnections': sharedConnections.toJson(
+        valueToJson: (v) => v.toJsonForProtocol(),
+      ),
       'detectedCyclesCount': detectedCyclesCount,
+      'isSandboxData': isSandboxData,
+      'provenanceRegistries': provenanceRegistries.toJson(),
       'asOf': asOf.toJson(),
     };
   }
@@ -171,7 +207,10 @@ class _OwnershipGraphDtoImpl extends OwnershipGraphDto {
     required List<_ie0mmp60.OwnershipStakeDto> ubos,
     required List<_ixd3sbra.OfficerAppointmentDto> officers,
     required List<_irue1m28.PersonCompanyLinkDto> personCompanies,
+    required List<_iy242emr.SharedConnectionDto> sharedConnections,
     required int detectedCyclesCount,
+    required bool isSandboxData,
+    required List<String> provenanceRegistries,
     required DateTime asOf,
   }) : super._(
          focusEntity: focusEntity,
@@ -182,7 +221,10 @@ class _OwnershipGraphDtoImpl extends OwnershipGraphDto {
          ubos: ubos,
          officers: officers,
          personCompanies: personCompanies,
+         sharedConnections: sharedConnections,
          detectedCyclesCount: detectedCyclesCount,
+         isSandboxData: isSandboxData,
+         provenanceRegistries: provenanceRegistries,
          asOf: asOf,
        );
 
@@ -199,7 +241,10 @@ class _OwnershipGraphDtoImpl extends OwnershipGraphDto {
     List<_ie0mmp60.OwnershipStakeDto>? ubos,
     List<_ixd3sbra.OfficerAppointmentDto>? officers,
     List<_irue1m28.PersonCompanyLinkDto>? personCompanies,
+    List<_iy242emr.SharedConnectionDto>? sharedConnections,
     int? detectedCyclesCount,
+    bool? isSandboxData,
+    List<String>? provenanceRegistries,
     DateTime? asOf,
   }) {
     return OwnershipGraphDto(
@@ -214,7 +259,14 @@ class _OwnershipGraphDtoImpl extends OwnershipGraphDto {
       personCompanies:
           personCompanies ??
           this.personCompanies.map((e0) => e0.copyWith()).toList(),
+      sharedConnections:
+          sharedConnections ??
+          this.sharedConnections.map((e0) => e0.copyWith()).toList(),
       detectedCyclesCount: detectedCyclesCount ?? this.detectedCyclesCount,
+      isSandboxData: isSandboxData ?? this.isSandboxData,
+      provenanceRegistries:
+          provenanceRegistries ??
+          this.provenanceRegistries.map((e0) => e0).toList(),
       asOf: asOf ?? this.asOf,
     );
   }

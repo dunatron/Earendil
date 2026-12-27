@@ -1,6 +1,6 @@
 import 'package:serverpod/serverpod.dart';
 
-import '../connectors/env_gated_connectors.dart';
+import '../connectors/connector_registry.dart';
 import '../domain/identifiers/identifier_normalizer.dart';
 import '../generated/protocol.dart';
 import '../infra/transparency_repository.dart';
@@ -10,7 +10,7 @@ class TransparencyEndpoint extends Endpoint {
   TransparencyEndpoint({
     EarendilConnectorRegistry? connectors,
     TransparencyRepository? repository,
-  })  : _connectors = connectors ?? EarendilConnectorRegistry(),
+  })  : _connectors = connectors ?? EarendilConnectorRegistry.fromEnvironment(),
         _repository = repository ?? const TransparencyRepository();
 
   final EarendilConnectorRegistry _connectors;
@@ -39,7 +39,7 @@ class TransparencyEndpoint extends Endpoint {
     );
   }
 
-  /// Searches persisted entities and optionally queries live GLEIF API to enrich Postgres.
+  /// Searches persisted entities and queries live GLEIF + configured/sandbox connectors.
   Future<List<EntitySearchResultDto>> searchEntities(
     Session session, {
     required String query,
@@ -50,14 +50,29 @@ class TransparencyEndpoint extends Endpoint {
     int limit = 20,
   }) async {
     final trimmed = query.trim();
-    if (trimmed.isNotEmpty && includeLiveGleif && kind != EntityKind.naturalPerson) {
-      final live = await _connectors.gleif.searchByName(
-        query: trimmed,
-        country: country,
-        limit: limit.clamp(1, 15),
-      );
-      if (live.entities.isNotEmpty) {
-        await _repository.ingestFetchResult(session, live);
+    if (trimmed.isNotEmpty) {
+      if (includeLiveGleif && kind != EntityKind.naturalPerson) {
+        final live = await _connectors.gleif.searchByName(
+          query: trimmed,
+          country: country,
+          limit: limit.clamp(1, 15),
+        );
+        if (live.entities.isNotEmpty) {
+          await _repository.ingestFetchResult(session, live);
+        }
+      }
+
+      for (final connector in _connectors.swappableConnectors) {
+        if (!connector.isConfigured) continue;
+        final res = await connector.searchByName(
+          query: trimmed,
+          country: country,
+          includeNaturalPersons: kind == null || kind == EntityKind.naturalPerson,
+          limit: limit.clamp(1, 15),
+        );
+        if (res.entities.isNotEmpty || res.relationships.isNotEmpty) {
+          await _repository.ingestFetchResult(session, res);
+        }
       }
     }
 
@@ -108,7 +123,15 @@ class TransparencyEndpoint extends Endpoint {
     );
   }
 
-  /// Lists all official open connectors and their live configuration status.
+  /// Exports a structured, SHA-256 provenance-verified JSON transparency dossier.
+  Future<String?> exportDossierJson(
+    Session session, {
+    required UuidValue entityId,
+  }) async {
+    return _repository.exportDossierJson(session, entityId: entityId);
+  }
+
+  /// Lists all official open connectors and their Live vs Sandbox Mock status.
   Future<List<ConnectorStatusDto>> listConnectorStatuses(
     Session session,
   ) async {
@@ -138,13 +161,19 @@ class TransparencyEndpoint extends Endpoint {
     );
   }
 
-  /// Idempotently hydrates real public GLEIF corporate groups on first visit.
+  /// Idempotently seeds the cross-border NZ/AU/UK sandbox group.
+  Future<List<EntitySearchResultDto>> seedSandboxDemo(Session session) async {
+    await _repository.seedSandboxDemo(session);
+    return _repository.searchLocal(session, query: 'Southern Cross', limit: 12);
+  }
+
+  /// Idempotently hydrates live GLEIF groups + sandbox demo group on first visit.
   Future<List<EntitySearchResultDto>> ensureShowcaseSeeded(
     Session session,
   ) async {
     return _repository.ensureShowcaseSeeded(
       session,
-      gleif: _connectors.gleif,
+      connectors: _connectors,
     );
   }
 

@@ -4,3 +4,6 @@ fields:
   identifiers: List<EntityIdentifier>
   parentCount: int
   childCount: int
+  sourceRegistry: String?
+  licenseId: String?
+  isSandbox: bool, default=false

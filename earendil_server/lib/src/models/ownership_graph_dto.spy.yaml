@@ -8,5 +8,8 @@ fields:
   ubos: List<OwnershipStakeDto>
   officers: List<OfficerAppointmentDto>
   personCompanies: List<PersonCompanyLinkDto>
+  sharedConnections: List<SharedConnectionDto>
   detectedCyclesCount: int
+  isSandboxData: bool
+  provenanceRegistries: List<String>
   asOf: DateTime
