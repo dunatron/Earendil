@@ -16,5 +16,11 @@ jwtRefresh:
 transparency:
   - health:
   - normalizeIdentifier:
+  - searchEntities:
+  - getEntityDossier:
+  - getOwnershipGraph:
+  - listConnectorStatuses:
+  - getStats:
+  - ensureShowcaseSeeded:
 greeting:
   - hello:

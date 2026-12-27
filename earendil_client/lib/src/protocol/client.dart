@@ -11,12 +11,23 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
+import 'package:earendil_client/src/protocol/connector_status_dto.dart'
+    as _iy9jbq58;
+import 'package:earendil_client/src/protocol/entity_dossier_dto.dart'
+    as _i7uypqi1;
+import 'package:earendil_client/src/protocol/entity_kind.dart' as _isxxxb4t;
+import 'package:earendil_client/src/protocol/entity_search_result_dto.dart'
+    as _i9fv6tyk;
 import 'package:earendil_client/src/protocol/greetings/greeting.dart'
     as _iq1r9zij;
 import 'package:earendil_client/src/protocol/identifier_scheme.dart'
     as _ikozvzlz;
 import 'package:earendil_client/src/protocol/normalized_identifier_dto.dart'
     as _i67lszeo;
+import 'package:earendil_client/src/protocol/ownership_graph_dto.dart'
+    as _im7s8jml;
+import 'package:earendil_client/src/protocol/transparency_stats_dto.dart'
+    as _izquwc6v;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
@@ -356,7 +367,7 @@ class EndpointJwtRefresh extends _iacc.EndpointRefreshJwtTokens {
       );
 }
 
-/// Core Earendil transparency & identifier normalization RPC endpoint.
+/// Core Earendil company & people transparency RPC endpoint.
 /// {@category Endpoint}
 class EndpointTransparency extends _isc.EndpointRef {
   EndpointTransparency(_isc.EndpointCaller caller) : super(caller);
@@ -383,6 +394,79 @@ class EndpointTransparency extends _isc.EndpointRef {
       'value': value,
     },
   );
+
+  /// Searches persisted entities and optionally queries live GLEIF API to enrich Postgres.
+  _ida.Future<List<_i9fv6tyk.EntitySearchResultDto>> searchEntities({
+    required String query,
+    String? country,
+    _ikozvzlz.IdentifierScheme? scheme,
+    _isxxxb4t.EntityKind? kind,
+    required bool includeLiveGleif,
+    required int limit,
+  }) => caller.callServerEndpoint<List<_i9fv6tyk.EntitySearchResultDto>>(
+    'transparency',
+    'searchEntities',
+    {
+      'query': query,
+      'country': country,
+      'scheme': scheme,
+      'kind': kind,
+      'includeLiveGleif': includeLiveGleif,
+      'limit': limit,
+    },
+  );
+
+  /// Returns an entity's full dossier, optionally hydrating live GLEIF Level 2 edges first.
+  _ida.Future<_i7uypqi1.EntityDossierDto?> getEntityDossier({
+    required _isc.UuidValue entityId,
+    required bool hydrateLive,
+  }) => caller.callServerEndpoint<_i7uypqi1.EntityDossierDto?>(
+    'transparency',
+    'getEntityDossier',
+    {
+      'entityId': entityId,
+      'hydrateLive': hydrateLive,
+    },
+  );
+
+  /// Returns the ownership & people transparency graph around an entity.
+  _ida.Future<_im7s8jml.OwnershipGraphDto?> getOwnershipGraph({
+    required _isc.UuidValue entityId,
+    DateTime? asOf,
+    required bool hydrateLive,
+  }) => caller.callServerEndpoint<_im7s8jml.OwnershipGraphDto?>(
+    'transparency',
+    'getOwnershipGraph',
+    {
+      'entityId': entityId,
+      'asOf': asOf,
+      'hydrateLive': hydrateLive,
+    },
+  );
+
+  /// Lists all official open connectors and their live configuration status.
+  _ida.Future<List<_iy9jbq58.ConnectorStatusDto>> listConnectorStatuses() =>
+      caller.callServerEndpoint<List<_iy9jbq58.ConnectorStatusDto>>(
+        'transparency',
+        'listConnectorStatuses',
+        {},
+      );
+
+  /// Returns live PostgreSQL entity, identifier, assertion, and edge telemetry.
+  _ida.Future<_izquwc6v.TransparencyStatsDto> getStats() =>
+      caller.callServerEndpoint<_izquwc6v.TransparencyStatsDto>(
+        'transparency',
+        'getStats',
+        {},
+      );
+
+  /// Idempotently hydrates real public GLEIF corporate groups on first visit.
+  _ida.Future<List<_i9fv6tyk.EntitySearchResultDto>> ensureShowcaseSeeded() =>
+      caller.callServerEndpoint<List<_i9fv6tyk.EntitySearchResultDto>>(
+        'transparency',
+        'ensureShowcaseSeeded',
+        {},
+      );
 }
 
 /// This is an example endpoint that returns a greeting message through

@@ -1,0 +1,8 @@
+class: EntityDossierDto
+fields:
+  entity: CanonicalEntity
+  identifiers: List<EntityIdentifier>
+  assertions: List<SourceAssertion>
+  incomingEdges: List<OwnershipEdge>
+  outgoingEdges: List<OwnershipEdge>
+  relatedEntities: List<CanonicalEntity>

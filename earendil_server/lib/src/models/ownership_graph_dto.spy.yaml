@@ -1,0 +1,12 @@
+class: OwnershipGraphDto
+fields:
+  focusEntity: CanonicalEntity
+  nodes: List<CanonicalEntity>
+  identifiers: List<EntityIdentifier>
+  edges: List<OwnershipEdge>
+  stakes: List<OwnershipStakeDto>
+  ubos: List<OwnershipStakeDto>
+  officers: List<OfficerAppointmentDto>
+  personCompanies: List<PersonCompanyLinkDto>
+  detectedCyclesCount: int
+  asOf: DateTime

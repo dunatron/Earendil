@@ -2,9 +2,10 @@
 ///
 /// Milestone 1 adapters implementing this interface:
 /// - GLEIF LEI (Level 1 + Level 2 direct/ultimate consolidating parents, no key)
-/// - NZ MBIE (NZBN + Companies Register, OAuth2 subscription key)
-/// - AU ABR + ASIC data.gov.au bulk (free ABR GUID + public CSV)
-/// - UK Companies House (REST + Streaming + PSC/ECCTA, free API key)
+/// - AU ASIC data.gov.au bulk CSV (CC-BY-4.0, no key)
+/// - NZ MBIE (NZBN + Companies Register, env-gated free subscription key)
+/// - AU ABR Web Services (env-gated free GUID)
+/// - UK Companies House + PSC (env-gated free API key)
 library;
 
 import '../domain/graph/ownership_graph_engine.dart';
@@ -99,7 +100,7 @@ class ConnectorFetchResult {
 }
 
 abstract interface class RegistryConnector {
-  /// Stable registry key (e.g. 'gleif', 'nz_mbie', 'au_abr', 'uk_companies_house').
+  /// Stable registry key (e.g. 'gleif', 'au_asic', 'nz_mbie', 'au_abr', 'uk_companies_house').
   String get registryId;
 
   /// Human-readable display name.
@@ -107,6 +108,15 @@ abstract interface class RegistryConnector {
 
   /// Open data license identifier (e.g. 'CC0-1.0', 'OGL-UK-3.0', 'CC-BY-4.0').
   String get licenseId;
+
+  /// Whether this connector is currently configured and ready for live queries.
+  bool get isConfigured;
+
+  /// Short human-readable status label (e.g. 'Live', 'Bulk Ready', 'Awaiting API Key').
+  String get statusLabel;
+
+  /// Short operational note explaining coverage or required env var.
+  String get statusNotes;
 
   /// Identifier schemes this connector can resolve directly.
   Set<DomainIdentifierScheme> get supportedSchemes;

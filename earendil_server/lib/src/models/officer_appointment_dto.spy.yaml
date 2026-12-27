@@ -1,0 +1,8 @@
+class: OfficerAppointmentDto
+fields:
+  officerId: UuidValue
+  officerName: String
+  officerKind: EntityKind
+  companyId: UuidValue
+  companyName: String
+  roleBasis: String?

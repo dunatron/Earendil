@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:zylvani_ui/zylvani_ui.dart';
 
 import 'screens/transparency_explorer_screen.dart';
+import 'services/earendil_api_client.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -10,7 +11,9 @@ void main() {
 }
 
 class EarendilApp extends StatefulWidget {
-  const EarendilApp({super.key});
+  const EarendilApp({super.key, this.disableAutoLoad = false});
+
+  final bool disableAutoLoad;
 
   @override
   State<EarendilApp> createState() => _EarendilAppState();
@@ -18,6 +21,13 @@ class EarendilApp extends StatefulWidget {
 
 class _EarendilAppState extends State<EarendilApp> {
   bool _isDarkMode = true;
+  late final _client = EarendilApiClientFactory.create();
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +42,10 @@ class _EarendilAppState extends State<EarendilApp> {
         debugShowCheckedModeBanner: false,
         theme: zTheme.toMaterialTheme(),
         home: TransparencyExplorerScreen(
+          client: _client,
           isDarkMode: _isDarkMode,
           onToggleTheme: () => setState(() => _isDarkMode = !_isDarkMode),
+          disableAutoLoad: widget.disableAutoLoad,
         ),
       ),
     );
