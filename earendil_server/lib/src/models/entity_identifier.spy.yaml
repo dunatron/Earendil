@@ -1,0 +1,19 @@
+class: EntityIdentifier
+table: entity_identifier
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue, relation(parent=canonical_entity, onDelete=Cascade)
+  country: String
+  scheme: IdentifierScheme
+  value: String
+  status: String
+  isPrimary: bool, default=false
+  validFrom: DateTime?
+  validTo: DateTime?
+  sourceAssertionId: UuidValue, relation(parent=source_assertion, onDelete=Restrict)
+indexes:
+  entity_identifier_lookup_idx:
+    fields: country, scheme, value
+    unique: true
+  entity_identifier_entity_idx:
+    fields: entityId

@@ -1,0 +1,7 @@
+enum: EntityKind
+serialized: byName
+values:
+  - corporate
+  - naturalPerson
+  - trust
+  - unknown

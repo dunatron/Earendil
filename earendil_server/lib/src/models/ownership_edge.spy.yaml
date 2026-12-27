@@ -1,0 +1,23 @@
+class: OwnershipEdge
+table: ownership_edge
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  sourceEntityId: UuidValue, relation(parent=canonical_entity, onDelete=Cascade)
+  targetEntityId: UuidValue, relation(parent=canonical_entity, onDelete=Cascade)
+  relationshipType: RelationshipType
+  sharePctMin: double?
+  sharePctMax: double?
+  votingPctMin: double?
+  votingPctMax: double?
+  controlBasis: String?
+  assertionState: AssertionState
+  validFrom: DateTime?
+  validTo: DateTime?
+  sourceAssertionId: UuidValue, relation(parent=source_assertion, onDelete=Restrict)
+indexes:
+  ownership_edge_source_idx:
+    fields: sourceEntityId
+  ownership_edge_target_idx:
+    fields: targetEntityId
+  ownership_edge_type_idx:
+    fields: relationshipType
