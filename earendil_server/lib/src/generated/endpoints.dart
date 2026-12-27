@@ -510,6 +510,26 @@ class Endpoints extends _is.EndpointDispatch {
                         hydrateLive: params['hydrateLive'],
                       ),
         ),
+        'exportDossierJson': _is.MethodConnector(
+          name: 'exportDossierJson',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .exportDossierJson(
+                        session,
+                        entityId: params['entityId'],
+                      ),
+        ),
         'listConnectorStatuses': _is.MethodConnector(
           name: 'listConnectorStatuses',
           params: {},
@@ -531,6 +551,17 @@ class Endpoints extends _is.EndpointDispatch {
               ) async =>
                   (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
                       .getStats(session),
+        ),
+        'seedSandboxDemo': _is.MethodConnector(
+          name: 'seedSandboxDemo',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .seedSandboxDemo(session),
         ),
         'ensureShowcaseSeeded': _is.MethodConnector(
           name: 'ensureShowcaseSeeded',

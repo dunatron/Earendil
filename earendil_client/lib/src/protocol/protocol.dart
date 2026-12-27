@@ -37,6 +37,7 @@ import 'ownership_graph_dto.dart' as _i07c12oe;
 import 'ownership_stake_dto.dart' as _ie0mmp60;
 import 'person_company_link_dto.dart' as _irue1m28;
 import 'relationship_type.dart' as _iawv9y9m;
+import 'shared_connection_dto.dart' as _iy242emr;
 import 'source_assertion.dart' as _in4dgkw1;
 import 'transparency_stats_dto.dart' as _iveix5um;
 export 'access_audit_log.dart';
@@ -56,6 +57,7 @@ export 'ownership_graph_dto.dart';
 export 'ownership_stake_dto.dart';
 export 'person_company_link_dto.dart';
 export 'relationship_type.dart';
+export 'shared_connection_dto.dart';
 export 'source_assertion.dart';
 export 'transparency_stats_dto.dart';
 export 'client.dart';
@@ -90,6 +92,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ie0mmp60.OwnershipStakeDto>,
           _isc.getType<_irue1m28.PersonCompanyLinkDto>,
           _isc.getType<_iawv9y9m.RelationshipType>,
+          _isc.getType<_iy242emr.SharedConnectionDto>,
           _isc.getType<_in4dgkw1.SourceAssertion>,
           _isc.getType<_iveix5um.TransparencyStatsDto>,
           _isc.getType<_iqkfk4co.AccessAuditLog?>,
@@ -109,6 +112,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ie0mmp60.OwnershipStakeDto?>,
           _isc.getType<_irue1m28.PersonCompanyLinkDto?>,
           _isc.getType<_iawv9y9m.RelationshipType?>,
+          _isc.getType<_iy242emr.SharedConnectionDto?>,
           _isc.getType<_in4dgkw1.SourceAssertion?>,
           _isc.getType<_iveix5um.TransparencyStatsDto?>,
           _isc.getType<List<String>>,
@@ -119,6 +123,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ie0mmp60.OwnershipStakeDto>>,
           _isc.getType<List<_ixd3sbra.OfficerAppointmentDto>>,
           _isc.getType<List<_irue1m28.PersonCompanyLinkDto>>,
+          _isc.getType<List<_iy242emr.SharedConnectionDto>>,
+          _isc.getType<List<_isc.UuidValue>>,
           _isc.getType<List<_i9fv6tyk.EntitySearchResultDto>>,
           _isc.getType<List<_iy9jbq58.ConnectorStatusDto>>,
         ],
@@ -144,6 +150,7 @@ class Protocol extends _isc.SerializationManager
           'OwnershipStakeDto',
           'PersonCompanyLinkDto',
           'RelationshipType',
+          'SharedConnectionDto',
           'SourceAssertion',
           'TransparencyStatsDto',
         ],
@@ -223,6 +230,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _iawv9y9m.RelationshipType) {
       return _iawv9y9m.RelationshipType.fromJson(data) as T;
+    }
+    if (t == _iy242emr.SharedConnectionDto) {
+      return _iy242emr.SharedConnectionDto.fromJson(data) as T;
     }
     if (t == _in4dgkw1.SourceAssertion) {
       return _in4dgkw1.SourceAssertion.fromJson(data) as T;
@@ -304,6 +314,12 @@ class Protocol extends _isc.SerializationManager
       return (data != null ? _iawv9y9m.RelationshipType.fromJson(data) : null)
           as T;
     }
+    if (t == _isc.getType<_iy242emr.SharedConnectionDto?>()) {
+      return (data != null
+              ? _iy242emr.SharedConnectionDto.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == _isc.getType<_in4dgkw1.SourceAssertion?>()) {
       return (data != null ? _in4dgkw1.SourceAssertion.fromJson(data) : null)
           as T;
@@ -359,6 +375,16 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iy242emr.SharedConnectionDto>) {
+      return (data as List)
+              .map((e) => deserialize<_iy242emr.SharedConnectionDto>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_isc.UuidValue>) {
+      return (data as List).map((e) => deserialize<_isc.UuidValue>(e)).toList()
+          as T;
+    }
     if (t == List<_i9fv6tyk.EntitySearchResultDto>) {
       return (data as List)
               .map((e) => deserialize<_i9fv6tyk.EntitySearchResultDto>(e))
@@ -403,6 +429,7 @@ class Protocol extends _isc.SerializationManager
       _ie0mmp60.OwnershipStakeDto => 'OwnershipStakeDto',
       _irue1m28.PersonCompanyLinkDto => 'PersonCompanyLinkDto',
       _iawv9y9m.RelationshipType => 'RelationshipType',
+      _iy242emr.SharedConnectionDto => 'SharedConnectionDto',
       _in4dgkw1.SourceAssertion => 'SourceAssertion',
       _iveix5um.TransparencyStatsDto => 'TransparencyStatsDto',
       _ => null,
@@ -453,6 +480,8 @@ class Protocol extends _isc.SerializationManager
         return 'PersonCompanyLinkDto';
       case _iawv9y9m.RelationshipType():
         return 'RelationshipType';
+      case _iy242emr.SharedConnectionDto():
+        return 'SharedConnectionDto';
       case _in4dgkw1.SourceAssertion():
         return 'SourceAssertion';
       case _iveix5um.TransparencyStatsDto():
@@ -529,6 +558,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'RelationshipType') {
       return deserialize<_iawv9y9m.RelationshipType>(data['data']);
+    }
+    if (dataClassName == 'SharedConnectionDto') {
+      return deserialize<_iy242emr.SharedConnectionDto>(data['data']);
     }
     if (dataClassName == 'SourceAssertion') {
       return deserialize<_in4dgkw1.SourceAssertion>(data['data']);

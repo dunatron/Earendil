@@ -4,23 +4,29 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import '../domain/identifiers/identifier_normalizer.dart';
-import 'au_asic_connector.dart';
-import 'gleif_connector.dart';
 import 'registry_connector.dart';
 
+export 'connector_registry.dart';
+export 'sandbox_mock_connectors.dart';
+
 abstract class _EnvGatedConnector implements RegistryConnector {
-  const _EnvGatedConnector({required this.envVarName});
+  const _EnvGatedConnector({
+    required this.envVarName,
+    this.environment,
+  });
 
   final String envVarName;
+  final Map<String, String>? environment;
 
   @override
   bool get isConfigured {
-    final val = Platform.environment[envVarName];
+    final env = environment ?? Platform.environment;
+    final val = env[envVarName];
     return val != null && val.trim().isNotEmpty;
   }
 
   @override
-  String get statusLabel => isConfigured ? 'Configured' : 'Awaiting Free Key';
+  String get statusLabel => isConfigured ? 'Live' : 'Awaiting Free Key';
 
   @override
   Future<ConnectorFetchResult?> lookupByIdentifier(
@@ -35,15 +41,15 @@ abstract class _EnvGatedConnector implements RegistryConnector {
     bool includeNaturalPersons = true,
     int limit = 20,
   }) async =>
-      _unconfiguredResult();
+      _livePendingResult();
 
   @override
   Future<ConnectorFetchResult> fetchRelationships(
     NormalizedIdentifier identifier,
   ) async =>
-      _unconfiguredResult();
+      _livePendingResult();
 
-  ConnectorFetchResult _unconfiguredResult() {
+  ConnectorFetchResult _livePendingResult() {
     final body = jsonEncode({
       'registry': registryId,
       'configured': isConfigured,
@@ -61,7 +67,8 @@ abstract class _EnvGatedConnector implements RegistryConnector {
 }
 
 class NzMbieConnector extends _EnvGatedConnector {
-  const NzMbieConnector() : super(envVarName: 'NZ_MBIE_API_KEY');
+  const NzMbieConnector({super.environment})
+      : super(envVarName: 'NZ_MBIE_API_KEY');
 
   @override
   String get registryId => 'nz_mbie';
@@ -74,7 +81,7 @@ class NzMbieConnector extends _EnvGatedConnector {
 
   @override
   String get statusNotes => isConfigured
-      ? 'NZ_MBIE_API_KEY present — ready for live NZBN, directors & shareholding lookups.'
+      ? 'NZ_MBIE_API_KEY present — live NZBN, directors & shareholding lookups enabled.'
       : 'Set free NZ_MBIE_API_KEY (api.business.govt.nz) to enable live NZ directors & shareholdings.';
 
   @override
@@ -91,7 +98,7 @@ class NzMbieConnector extends _EnvGatedConnector {
 }
 
 class AuAbrConnector extends _EnvGatedConnector {
-  const AuAbrConnector() : super(envVarName: 'AU_ABR_GUID');
+  const AuAbrConnector({super.environment}) : super(envVarName: 'AU_ABR_GUID');
 
   @override
   String get registryId => 'au_abr';
@@ -104,7 +111,7 @@ class AuAbrConnector extends _EnvGatedConnector {
 
   @override
   String get statusNotes => isConfigured
-      ? 'AU_ABR_GUID present — ready for live ABN & ACN resolution.'
+      ? 'AU_ABR_GUID present — live ABN & ACN resolution enabled.'
       : 'Set free AU_ABR_GUID (abr.business.gov.au) to enable live ABN/ACN resolution.';
 
   @override
@@ -121,7 +128,8 @@ class AuAbrConnector extends _EnvGatedConnector {
 }
 
 class UkCompaniesHouseConnector extends _EnvGatedConnector {
-  const UkCompaniesHouseConnector() : super(envVarName: 'UK_CH_API_KEY');
+  const UkCompaniesHouseConnector({super.environment})
+      : super(envVarName: 'UK_CH_API_KEY');
 
   @override
   String get registryId => 'uk_companies_house';
@@ -134,7 +142,7 @@ class UkCompaniesHouseConnector extends _EnvGatedConnector {
 
   @override
   String get statusNotes => isConfigured
-      ? 'UK_CH_API_KEY present — ready for live UK CRN, officers & PSC UBO lookups.'
+      ? 'UK_CH_API_KEY present — live UK CRN, officers & PSC UBO lookups enabled.'
       : 'Set free UK_CH_API_KEY (developer.company-information.service.gov.uk) to enable UK PSC & directors.';
 
   @override
@@ -149,26 +157,4 @@ class UkCompaniesHouseConnector extends _EnvGatedConnector {
         supportsBulkSnapshot: true,
         supportsStreamingDelta: true,
       );
-}
-
-class EarendilConnectorRegistry {
-  EarendilConnectorRegistry({
-    GleifConnector? gleif,
-    AuAsicConnector? auAsic,
-    NzMbieConnector? nzMbie,
-    AuAbrConnector? auAbr,
-    UkCompaniesHouseConnector? ukCh,
-  })  : gleif = gleif ?? GleifConnector(),
-        auAsic = auAsic ?? const AuAsicConnector(),
-        nzMbie = nzMbie ?? const NzMbieConnector(),
-        auAbr = auAbr ?? const AuAbrConnector(),
-        ukCh = ukCh ?? const UkCompaniesHouseConnector();
-
-  final GleifConnector gleif;
-  final AuAsicConnector auAsic;
-  final NzMbieConnector nzMbie;
-  final AuAbrConnector auAbr;
-  final UkCompaniesHouseConnector ukCh;
-
-  List<RegistryConnector> get all => [gleif, auAsic, nzMbie, auAbr, ukCh];
 }

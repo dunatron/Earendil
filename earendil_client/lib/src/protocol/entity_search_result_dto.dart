@@ -22,13 +22,19 @@ abstract class EntitySearchResultDto
     required this.identifiers,
     required this.parentCount,
     required this.childCount,
-  });
+    this.sourceRegistry,
+    this.licenseId,
+    bool? isSandbox,
+  }) : isSandbox = isSandbox ?? false;
 
   factory EntitySearchResultDto({
     required _ifnwi8y5.CanonicalEntity entity,
     required List<_i1yrclxh.EntityIdentifier> identifiers,
     required int parentCount,
     required int childCount,
+    String? sourceRegistry,
+    String? licenseId,
+    bool? isSandbox,
   }) = _EntitySearchResultDtoImpl;
 
   factory EntitySearchResultDto.fromJson(
@@ -44,6 +50,11 @@ abstract class EntitySearchResultDto
           ),
       parentCount: jsonSerialization['parentCount'] as int,
       childCount: jsonSerialization['childCount'] as int,
+      sourceRegistry: jsonSerialization['sourceRegistry'] as String?,
+      licenseId: jsonSerialization['licenseId'] as String?,
+      isSandbox: jsonSerialization['isSandbox'] == null
+          ? null
+          : _isc.BoolJsonExtension.fromJson(jsonSerialization['isSandbox']),
     );
   }
 
@@ -55,6 +66,12 @@ abstract class EntitySearchResultDto
 
   int childCount;
 
+  String? sourceRegistry;
+
+  String? licenseId;
+
+  bool isSandbox;
+
   /// Returns a shallow copy of this [EntitySearchResultDto]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -63,6 +80,9 @@ abstract class EntitySearchResultDto
     List<_i1yrclxh.EntityIdentifier>? identifiers,
     int? parentCount,
     int? childCount,
+    String? sourceRegistry,
+    String? licenseId,
+    bool? isSandbox,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -72,6 +92,9 @@ abstract class EntitySearchResultDto
       'identifiers': identifiers.toJson(valueToJson: (v) => v.toJson()),
       'parentCount': parentCount,
       'childCount': childCount,
+      if (sourceRegistry != null) 'sourceRegistry': sourceRegistry,
+      if (licenseId != null) 'licenseId': licenseId,
+      'isSandbox': isSandbox,
     };
   }
 
@@ -85,6 +108,9 @@ abstract class EntitySearchResultDto
       ),
       'parentCount': parentCount,
       'childCount': childCount,
+      if (sourceRegistry != null) 'sourceRegistry': sourceRegistry,
+      if (licenseId != null) 'licenseId': licenseId,
+      'isSandbox': isSandbox,
     };
   }
 
@@ -94,17 +120,25 @@ abstract class EntitySearchResultDto
   }
 }
 
+class _Undefined {}
+
 class _EntitySearchResultDtoImpl extends EntitySearchResultDto {
   _EntitySearchResultDtoImpl({
     required _ifnwi8y5.CanonicalEntity entity,
     required List<_i1yrclxh.EntityIdentifier> identifiers,
     required int parentCount,
     required int childCount,
+    String? sourceRegistry,
+    String? licenseId,
+    bool? isSandbox,
   }) : super._(
          entity: entity,
          identifiers: identifiers,
          parentCount: parentCount,
          childCount: childCount,
+         sourceRegistry: sourceRegistry,
+         licenseId: licenseId,
+         isSandbox: isSandbox,
        );
 
   /// Returns a shallow copy of this [EntitySearchResultDto]
@@ -116,6 +150,9 @@ class _EntitySearchResultDtoImpl extends EntitySearchResultDto {
     List<_i1yrclxh.EntityIdentifier>? identifiers,
     int? parentCount,
     int? childCount,
+    Object? sourceRegistry = _Undefined,
+    Object? licenseId = _Undefined,
+    bool? isSandbox,
   }) {
     return EntitySearchResultDto(
       entity: entity ?? this.entity.copyWith(),
@@ -123,6 +160,11 @@ class _EntitySearchResultDtoImpl extends EntitySearchResultDto {
           identifiers ?? this.identifiers.map((e0) => e0.copyWith()).toList(),
       parentCount: parentCount ?? this.parentCount,
       childCount: childCount ?? this.childCount,
+      sourceRegistry: sourceRegistry is String?
+          ? sourceRegistry
+          : this.sourceRegistry,
+      licenseId: licenseId is String? ? licenseId : this.licenseId,
+      isSandbox: isSandbox ?? this.isSandbox,
     );
   }
 }

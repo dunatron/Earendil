@@ -844,6 +844,37 @@ class _TransparencyEndpoint {
     });
   }
 
+  _ida.Future<String?> exportDossierJson(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'exportDossierJson',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'exportDossierJson',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<String?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
   _ida.Future<List<_i0x4yyc9.ConnectorStatusDto>> listConnectorStatuses(
     _ist.TestSessionBuilder sessionBuilder,
   ) async {
@@ -897,6 +928,36 @@ class _TransparencyEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_i431wo4e.TransparencyStatsDto>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_iqvt3mci.EntitySearchResultDto>> seedSandboxDemo(
+    _ist.TestSessionBuilder sessionBuilder,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'seedSandboxDemo',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'seedSandboxDemo',
+          parameters: _ist.testObjectToJson({}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<List<_iqvt3mci.EntitySearchResultDto>>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

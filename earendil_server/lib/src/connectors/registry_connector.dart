@@ -1,11 +1,11 @@
 /// Abstract port for official zero-cost open company & people registry connectors.
 ///
-/// Milestone 1 adapters implementing this interface:
+/// Supported adapters implementing this interface:
 /// - GLEIF LEI (Level 1 + Level 2 direct/ultimate consolidating parents, no key)
 /// - AU ASIC data.gov.au bulk CSV (CC-BY-4.0, no key)
-/// - NZ MBIE (NZBN + Companies Register, env-gated free subscription key)
-/// - AU ABR Web Services (env-gated free GUID)
-/// - UK Companies House + PSC (env-gated free API key)
+/// - NZ MBIE (NZBN + Companies Register, live when NZ_MBIE_API_KEY is set, else Sandbox Mock)
+/// - AU ABR Web Services (live when AU_ABR_GUID is set, else Sandbox Mock)
+/// - UK Companies House + PSC (live when UK_CH_API_KEY is set, else Sandbox Mock)
 library;
 
 import '../domain/graph/ownership_graph_engine.dart';
@@ -35,6 +35,7 @@ class ConnectorEntityRecord {
     this.legalForm,
     this.incorporatedAt,
     this.dissolvedAt,
+    this.privacySuppressed = false,
   });
 
   final String canonicalName;
@@ -45,6 +46,7 @@ class ConnectorEntityRecord {
   final String? legalForm;
   final DateTime? incorporatedAt;
   final DateTime? dissolvedAt;
+  final bool privacySuppressed;
 }
 
 class ConnectorRelationshipRecord {
@@ -106,13 +108,13 @@ abstract interface class RegistryConnector {
   /// Human-readable display name.
   String get displayName;
 
-  /// Open data license identifier (e.g. 'CC0-1.0', 'OGL-UK-3.0', 'CC-BY-4.0').
+  /// Open data license identifier (e.g. 'CC0-1.0', 'OGL-UK-3.0', 'CC-BY-4.0', 'SANDBOX-MOCK').
   String get licenseId;
 
-  /// Whether this connector is currently configured and ready for live queries.
+  /// Whether this connector is currently configured and ready for queries.
   bool get isConfigured;
 
-  /// Short human-readable status label (e.g. 'Live', 'Bulk Ready', 'Awaiting API Key').
+  /// Short human-readable status label (e.g. 'Live', 'Bulk Ready', 'Sandbox Mock').
   String get statusLabel;
 
   /// Short operational note explaining coverage or required env var.

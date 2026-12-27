@@ -1,0 +1,799 @@
+import 'dart:math' as math;
+
+import 'package:earendil_client/earendil_client.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:zylvani_ui/zylvani_ui.dart';
+
+/// Interactive pan/zoom layered directed graph for Earendil company & people
+/// ownership chains, UBO badges, UK PSC bands, and circular cross-shareholdings.
+class InteractiveOwnershipGraph extends StatefulWidget {
+  const InteractiveOwnershipGraph({
+    super.key,
+    required this.graph,
+    required this.onSelectNode,
+    this.height = 460,
+  });
+
+  final OwnershipGraphDto graph;
+  final ValueChanged<UuidValue> onSelectNode;
+  final double height;
+
+  @override
+  State<InteractiveOwnershipGraph> createState() =>
+      _InteractiveOwnershipGraphState();
+}
+
+class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
+  final TransformationController _transformController =
+      TransformationController();
+  double _zoom = 1.0;
+
+  static const double _nodeWidth = 204;
+  static const double _nodeHeight = 82;
+  static const double _hGap = 28;
+  static const double _vGap = 78;
+  static const double _padX = 48;
+  static const double _padY = 44;
+
+  @override
+  void didUpdateWidget(covariant InteractiveOwnershipGraph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id) {
+      _resetView();
+    }
+  }
+
+  @override
+  void dispose() {
+    _transformController.dispose();
+    super.dispose();
+  }
+
+  void _setZoom(double nextZoom) {
+    final clamped = nextZoom.clamp(0.45, 2.0);
+    setState(() => _zoom = clamped);
+    _transformController.value = Matrix4.diagonal3Values(clamped, clamped, 1.0);
+  }
+
+  void _resetView() {
+    setState(() => _zoom = 1.0);
+    _transformController.value = Matrix4.identity();
+  }
+
+  _GraphLayout _computeLayout(OwnershipGraphDto graph) {
+    final focusId = graph.focusEntity.id;
+    final nodeById = <UuidValue, CanonicalEntity>{
+      for (final n in graph.nodes)
+        if (n.id != null) n.id!: n,
+    };
+    if (focusId != null && !nodeById.containsKey(focusId)) {
+      nodeById[focusId] = graph.focusEntity;
+    }
+
+    final rawLayer = <UuidValue, int>{};
+    if (focusId != null) {
+      rawLayer[focusId] = 0;
+
+      if (graph.focusEntity.entityKind == EntityKind.naturalPerson) {
+        final directCompanies = <UuidValue>{};
+        for (final edge in graph.edges) {
+          if (edge.sourceEntityId == focusId) {
+            rawLayer.putIfAbsent(edge.targetEntityId, () => 1);
+            directCompanies.add(edge.targetEntityId);
+          }
+        }
+        for (final edge in graph.edges) {
+          if (directCompanies.contains(edge.sourceEntityId) &&
+              !rawLayer.containsKey(edge.targetEntityId)) {
+            rawLayer[edge.targetEntityId] = 2;
+          }
+          if (directCompanies.contains(edge.targetEntityId) &&
+              !rawLayer.containsKey(edge.sourceEntityId)) {
+            rawLayer[edge.sourceEntityId] = 2;
+          }
+        }
+      } else {
+        var upFrontier = <UuidValue>{focusId};
+        for (var hop = 1; hop <= 3 && upFrontier.isNotEmpty; hop++) {
+          final next = <UuidValue>{};
+          for (final cur in upFrontier) {
+            for (final edge in graph.edges) {
+              if (edge.targetEntityId == cur &&
+                  !rawLayer.containsKey(edge.sourceEntityId)) {
+                rawLayer[edge.sourceEntityId] = -hop;
+                next.add(edge.sourceEntityId);
+              }
+            }
+          }
+          upFrontier = next;
+        }
+
+        var downFrontier = <UuidValue>{focusId};
+        for (var hop = 1; hop <= 2 && downFrontier.isNotEmpty; hop++) {
+          final next = <UuidValue>{};
+          for (final cur in downFrontier) {
+            for (final edge in graph.edges) {
+              if (edge.sourceEntityId == cur &&
+                  !rawLayer.containsKey(edge.targetEntityId)) {
+                rawLayer[edge.targetEntityId] = hop;
+                next.add(edge.targetEntityId);
+              }
+            }
+          }
+          downFrontier = next;
+        }
+      }
+    }
+
+    for (final id in nodeById.keys) {
+      rawLayer.putIfAbsent(id, () => 1);
+    }
+
+    final sortedLayerKeys = rawLayer.values.toSet().toList()..sort();
+    final grouped = <int, List<CanonicalEntity>>{
+      for (final k in sortedLayerKeys) k: <CanonicalEntity>[],
+    };
+    for (final entry in nodeById.entries) {
+      grouped[rawLayer[entry.key]!]!.add(entry.value);
+    }
+
+    for (final list in grouped.values) {
+      list.sort((a, b) {
+        final aIsPerson = a.entityKind == EntityKind.naturalPerson ? 0 : 1;
+        final bIsPerson = b.entityKind == EntityKind.naturalPerson ? 0 : 1;
+        if (aIsPerson != bIsPerson) return aIsPerson.compareTo(bIsPerson);
+        return a.canonicalName.compareTo(b.canonicalName);
+      });
+    }
+
+    final maxCols = grouped.values.fold<int>(
+      1,
+      (best, list) => math.max(best, list.length),
+    );
+    final canvasWidth = math.max(
+      640.0,
+      _padX * 2 + maxCols * _nodeWidth + math.max(0, maxCols - 1) * _hGap,
+    );
+    final rowCount = math.max(1, sortedLayerKeys.length);
+    final canvasHeight = math.max(
+      widget.height - 48,
+      _padY * 2 + rowCount * _nodeHeight + math.max(0, rowCount - 1) * _vGap,
+    );
+
+    final rects = <UuidValue, Rect>{};
+    for (var rowIdx = 0; rowIdx < sortedLayerKeys.length; rowIdx++) {
+      final rowNodes = grouped[sortedLayerKeys[rowIdx]]!;
+      final rowWidth =
+          rowNodes.length * _nodeWidth +
+          math.max(0, rowNodes.length - 1) * _hGap;
+      final startX = (canvasWidth - rowWidth) / 2;
+      final topY = _padY + rowIdx * (_nodeHeight + _vGap);
+      for (var colIdx = 0; colIdx < rowNodes.length; colIdx++) {
+        final node = rowNodes[colIdx];
+        final id = node.id;
+        if (id != null) {
+          rects[id] = Rect.fromLTWH(
+            startX + colIdx * (_nodeWidth + _hGap),
+            topY,
+            _nodeWidth,
+            _nodeHeight,
+          );
+        }
+      }
+    }
+
+    return _GraphLayout(
+      width: canvasWidth,
+      height: canvasHeight,
+      rects: rects,
+      nodeById: nodeById,
+      layerByNode: rawLayer,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ZylvaniTheme.of(context).colors;
+    final graph = widget.graph;
+    final layout = _computeLayout(graph);
+    final focusId = graph.focusEntity.id;
+
+    final uboIds = <UuidValue>{
+      for (final u in graph.ubos) u.ownerId,
+    };
+    final stakeByOwner = <UuidValue, OwnershipStakeDto>{
+      for (final s in graph.stakes) s.ownerId: s,
+    };
+    final primaryIdByEntity = <UuidValue, EntityIdentifier>{};
+    for (final ident in graph.identifiers) {
+      primaryIdByEntity.putIfAbsent(ident.entityId, () => ident);
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cycleColor = isDark
+        ? const Color(0xFFF59E0B)
+        : const Color(0xFFB45309);
+    final personBorderColor = isDark
+        ? const Color(0xFF93C5FD)
+        : const Color(0xFF1D4ED8);
+
+    return Container(
+      height: widget.height,
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        color: colors.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.border),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              transformationController: _transformController,
+              constrained: false,
+              boundaryMargin: const EdgeInsets.all(140),
+              minScale: 0.45,
+              maxScale: 2.0,
+              onInteractionEnd: (_) {
+                final scale = _transformController.value.getMaxScaleOnAxis();
+                if ((scale - _zoom).abs() > 0.01) {
+                  setState(() => _zoom = scale);
+                }
+              },
+              child: SizedBox(
+                width: layout.width,
+                height: layout.height,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _OwnershipEdgePainter(
+                          edges: graph.edges,
+                          rects: layout.rects,
+                          layerByNode: layout.layerByNode,
+                          edgeColor: colors.textMuted.withValues(alpha: 0.65),
+                          accentColor: colors.accent,
+                          cycleColor: cycleColor,
+                          labelBgColor: colors.surface,
+                          labelBorderColor: colors.border,
+                          labelTextColor: colors.text,
+                          gridDotColor: colors.border.withValues(alpha: 0.45),
+                        ),
+                      ),
+                    ),
+                    for (final entry in layout.rects.entries)
+                      Positioned.fromRect(
+                        rect: entry.value,
+                        child: _buildNodeCard(
+                          colors: colors,
+                          node: layout.nodeById[entry.key]!,
+                          isFocus: entry.key == focusId,
+                          isUbo: uboIds.contains(entry.key),
+                          stake: stakeByOwner[entry.key],
+                          primaryIdentifier: primaryIdByEntity[entry.key],
+                          personBorderColor: personBorderColor,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 10,
+            left: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: colors.surface.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.border),
+              ),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _legendItem(
+                    colors,
+                    Icons.apartment_rounded,
+                    'Company',
+                    colors.textMuted,
+                  ),
+                  _legendItem(
+                    colors,
+                    Icons.person_outline_rounded,
+                    'Person',
+                    personBorderColor,
+                  ),
+                  _legendItem(
+                    colors,
+                    Icons.verified_user_outlined,
+                    'UBO ≥25%',
+                    colors.accent,
+                  ),
+                  if (graph.detectedCyclesCount > 0)
+                    _legendItem(
+                      colors,
+                      Icons.sync_problem_rounded,
+                      'Cycle (${graph.detectedCyclesCount})',
+                      cycleColor,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            top: 10,
+            right: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              decoration: BoxDecoration(
+                color: colors.surface.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _zoomBtn(
+                    colors,
+                    icon: Icons.remove_rounded,
+                    tooltip: 'Zoom out',
+                    onTap: () => _setZoom(_zoom - 0.15),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      '${(_zoom * 100).round()}%',
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  _zoomBtn(
+                    colors,
+                    icon: Icons.add_rounded,
+                    tooltip: 'Zoom in',
+                    onTap: () => _setZoom(_zoom + 0.15),
+                  ),
+                  _zoomBtn(
+                    colors,
+                    icon: Icons.center_focus_strong_rounded,
+                    tooltip: 'Reset view',
+                    onTap: _resetView,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 8,
+            right: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: colors.surface.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: colors.border),
+              ),
+              child: Text(
+                'Drag to pan · Pinch/scroll to zoom · Tap any node to focus',
+                style: TextStyle(color: colors.textMuted, fontSize: 10),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNodeCard({
+    required ZylvaniSemanticColors colors,
+    required CanonicalEntity node,
+    required bool isFocus,
+    required bool isUbo,
+    required OwnershipStakeDto? stake,
+    required EntityIdentifier? primaryIdentifier,
+    required Color personBorderColor,
+  }) {
+    final isPerson = node.entityKind == EntityKind.naturalPerson;
+    final isSuppressed = node.privacySuppressed;
+    final borderColor = isFocus
+        ? colors.accent
+        : isPerson
+            ? personBorderColor.withValues(alpha: 0.75)
+            : colors.border;
+
+    final bgColor = isFocus
+        ? colors.accent.withValues(alpha: 0.14)
+        : colors.surface;
+
+    final radius = isPerson ? 18.0 : 10.0;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: node.id == null ? null : () => widget.onSelectNode(node.id!),
+        borderRadius: BorderRadius.circular(radius),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: borderColor,
+              width: isFocus ? 2.0 : 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    isSuppressed
+                        ? Icons.visibility_off_outlined
+                        : isPerson
+                            ? Icons.person_outline_rounded
+                            : Icons.apartment_rounded,
+                    size: 14,
+                    color: isFocus
+                        ? colors.accent
+                        : isPerson
+                            ? personBorderColor
+                            : colors.textMuted,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      node.canonicalName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.text,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                primaryIdentifier != null
+                    ? '${node.primaryJurisdiction} · ${primaryIdentifier.value}'
+                    : '${node.primaryJurisdiction} · ${isPerson ? 'Natural Person' : 'Corporate'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 10,
+                  fontFamily: primaryIdentifier != null ? 'monospace' : null,
+                ),
+              ),
+              Row(
+                children: [
+                  if (isFocus) _miniTag(colors, 'FOCUS', colors.accent),
+                  if (isUbo) ...[
+                    if (isFocus) const SizedBox(width: 4),
+                    _miniTag(
+                      colors,
+                      stake != null
+                          ? 'UBO ${_fmtRange(stake.effectiveMinPct, stake.effectiveMaxPct)}'
+                          : 'UBO',
+                      colors.accent,
+                    ),
+                  ] else if (stake != null && stake.effectiveMaxPct > 0) ...[
+                    if (isFocus) const SizedBox(width: 4),
+                    _miniTag(
+                      colors,
+                      'Eff. ${_fmtRange(stake.effectiveMinPct, stake.effectiveMaxPct)}',
+                      colors.textMuted,
+                    ),
+                  ] else if (isSuppressed) ...[
+                    _miniTag(colors, 'REDACTED', colors.textMuted),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniTag(ZylvaniSemanticColors colors, String label, Color tint) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: tint.withValues(alpha: 0.45)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: tint,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _legendItem(
+    ZylvaniSemanticColors colors,
+    IconData icon,
+    String label,
+    Color tint,
+  ) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12, color: tint),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            color: colors.textMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _zoomBtn(
+    ZylvaniSemanticColors colors, {
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.all(5),
+          child: Icon(icon, size: 15, color: colors.text),
+        ),
+      ),
+    );
+  }
+
+  static String _fmtPct(double v) =>
+      v == v.roundToDouble() ? '${v.toInt()}%' : '${v.toStringAsFixed(1)}%';
+
+  static String _fmtRange(double min, double max) =>
+      (max - min).abs() < 0.05 ? _fmtPct(max) : '${_fmtPct(min)}–${_fmtPct(max)}';
+}
+
+class _GraphLayout {
+  const _GraphLayout({
+    required this.width,
+    required this.height,
+    required this.rects,
+    required this.nodeById,
+    required this.layerByNode,
+  });
+
+  final double width;
+  final double height;
+  final Map<UuidValue, Rect> rects;
+  final Map<UuidValue, CanonicalEntity> nodeById;
+  final Map<UuidValue, int> layerByNode;
+}
+
+class _OwnershipEdgePainter extends CustomPainter {
+  const _OwnershipEdgePainter({
+    required this.edges,
+    required this.rects,
+    required this.layerByNode,
+    required this.edgeColor,
+    required this.accentColor,
+    required this.cycleColor,
+    required this.labelBgColor,
+    required this.labelBorderColor,
+    required this.labelTextColor,
+    required this.gridDotColor,
+  });
+
+  final List<OwnershipEdge> edges;
+  final Map<UuidValue, Rect> rects;
+  final Map<UuidValue, int> layerByNode;
+  final Color edgeColor;
+  final Color accentColor;
+  final Color cycleColor;
+  final Color labelBgColor;
+  final Color labelBorderColor;
+  final Color labelTextColor;
+  final Color gridDotColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dotPaint = Paint()..color = gridDotColor;
+    for (double x = 24; x < size.width; x += 28) {
+      for (double y = 24; y < size.height; y += 28) {
+        canvas.drawCircle(Offset(x, y), 1.0, dotPaint);
+      }
+    }
+
+    final pairCount = <String, int>{};
+
+    for (final edge in edges) {
+      final srcRect = rects[edge.sourceEntityId];
+      final dstRect = rects[edge.targetEntityId];
+      if (srcRect == null || dstRect == null) continue;
+
+      final pairKey = '${edge.sourceEntityId}->${edge.targetEntityId}';
+      final index = pairCount[pairKey] ?? 0;
+      pairCount[pairKey] = index + 1;
+
+      final srcLayer = layerByNode[edge.sourceEntityId] ?? 0;
+      final dstLayer = layerByNode[edge.targetEntityId] ?? 0;
+      final isBackOrSameLayer = srcLayer >= dstLayer;
+      final isOfficer = edge.relationshipType == RelationshipType.officerDirector;
+
+      final strokeColor = isBackOrSameLayer
+          ? cycleColor
+          : isOfficer
+              ? accentColor.withValues(alpha: 0.7)
+              : edgeColor;
+
+      final paint = Paint()
+        ..color = strokeColor
+        ..strokeWidth = isBackOrSameLayer ? 1.8 : 1.4
+        ..style = PaintingStyle.stroke;
+
+      late Offset start;
+      late Offset end;
+      late Offset c1;
+      late Offset c2;
+      late Offset midLabelPos;
+
+      final offsetShift = index == 0 ? 0.0 : (index.isOdd ? 18.0 : -18.0);
+
+      if (srcLayer < dstLayer) {
+        start = Offset(srcRect.center.dx + offsetShift, srcRect.bottom);
+        end = Offset(dstRect.center.dx + offsetShift, dstRect.top - 4);
+        final dy = (end.dy - start.dy).abs();
+        c1 = Offset(start.dx, start.dy + dy * 0.45);
+        c2 = Offset(end.dx, end.dy - dy * 0.45);
+        midLabelPos = Offset(
+          (start.dx + end.dx) / 2 + offsetShift,
+          (start.dy + end.dy) / 2,
+        );
+      } else if (srcLayer == dstLayer) {
+        final leftToRight = srcRect.center.dx < dstRect.center.dx;
+        start = Offset(
+          leftToRight ? srcRect.right : srcRect.left,
+          srcRect.center.dy + (leftToRight ? -10 : 10),
+        );
+        end = Offset(
+          leftToRight ? dstRect.left - 4 : dstRect.right + 4,
+          dstRect.center.dy + (leftToRight ? -10 : 10),
+        );
+        final bow = leftToRight ? -26.0 : 26.0;
+        c1 = Offset((start.dx + end.dx) / 2, start.dy + bow);
+        c2 = Offset((start.dx + end.dx) / 2, end.dy + bow);
+        midLabelPos = Offset((start.dx + end.dx) / 2, start.dy + bow * 0.85);
+      } else {
+        start = Offset(srcRect.right, srcRect.center.dy);
+        end = Offset(dstRect.right + 4, dstRect.center.dy);
+        final rightBow = math.max(srcRect.right, dstRect.right) + 46 + offsetShift;
+        c1 = Offset(rightBow, start.dy);
+        c2 = Offset(rightBow, end.dy);
+        midLabelPos = Offset(rightBow - 4, (start.dy + end.dy) / 2);
+      }
+
+      final path = Path()
+        ..moveTo(start.dx, start.dy)
+        ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
+      canvas.drawPath(path, paint);
+
+      final tangent = end - c2;
+      final angle = math.atan2(tangent.dy, tangent.dx);
+      const arrowLen = 7.5;
+      final arrowPath = Path()
+        ..moveTo(end.dx, end.dy)
+        ..lineTo(
+          end.dx - arrowLen * math.cos(angle - 0.45),
+          end.dy - arrowLen * math.sin(angle - 0.45),
+        )
+        ..lineTo(
+          end.dx - arrowLen * math.cos(angle + 0.45),
+          end.dy - arrowLen * math.sin(angle + 0.45),
+        )
+        ..close();
+      canvas.drawPath(arrowPath, Paint()..color = strokeColor);
+
+      final label = _edgeLabel(edge);
+      if (label.isNotEmpty) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: TextStyle(
+              color: isBackOrSameLayer ? cycleColor : labelTextColor,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+
+        final pillRect = Rect.fromCenter(
+          center: midLabelPos,
+          width: tp.width + 10,
+          height: tp.height + 5,
+        );
+        final rrect = RRect.fromRectAndRadius(
+          pillRect,
+          const Radius.circular(6),
+        );
+        canvas.drawRRect(rrect, Paint()..color = labelBgColor);
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..color = isBackOrSameLayer ? cycleColor : labelBorderColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0,
+        );
+        tp.paint(
+          canvas,
+          Offset(
+            pillRect.left + 5,
+            pillRect.top + 2.5,
+          ),
+        );
+      }
+    }
+  }
+
+  static String _edgeLabel(OwnershipEdge edge) {
+    if (edge.relationshipType == RelationshipType.officerDirector) {
+      return 'Director';
+    }
+    if (edge.sharePctMin != null && edge.sharePctMax != null) {
+      final min = edge.sharePctMin!;
+      final max = edge.sharePctMax!;
+      if ((max - min).abs() < 0.05) {
+        return max == max.roundToDouble()
+            ? '${max.toInt()}%'
+            : '${max.toStringAsFixed(1)}%';
+      }
+      final minStr =
+          min == min.roundToDouble() ? '${min.toInt()}%' : '${min.toStringAsFixed(1)}%';
+      final maxStr =
+          max == max.roundToDouble() ? '${max.toInt()}%' : '${max.toStringAsFixed(1)}%';
+      return '$minStr–$maxStr';
+    }
+    return switch (edge.relationshipType) {
+      RelationshipType.ultimateParent => 'Ultimate Parent',
+      RelationshipType.parentConsolidating => 'Parent',
+      RelationshipType.votingRights => 'Voting',
+      RelationshipType.controlRight => 'Control',
+      RelationshipType.shareholding => 'Shares',
+      RelationshipType.officerDirector => 'Director',
+    };
+  }
+
+  @override
+  bool shouldRepaint(covariant _OwnershipEdgePainter oldDelegate) =>
+      oldDelegate.edges != edges ||
+      oldDelegate.rects != rects ||
+      oldDelegate.edgeColor != edgeColor;
+}

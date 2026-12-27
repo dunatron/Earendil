@@ -19,8 +19,10 @@ transparency:
   - searchEntities:
   - getEntityDossier:
   - getOwnershipGraph:
+  - exportDossierJson:
   - listConnectorStatuses:
   - getStats:
+  - seedSandboxDemo:
   - ensureShowcaseSeeded:
 greeting:
   - hello:

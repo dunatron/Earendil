@@ -1,12 +1,16 @@
+import 'dart:convert';
+
 import 'package:serverpod/serverpod.dart';
 
+import '../connectors/connector_registry.dart';
 import '../connectors/gleif_connector.dart';
 import '../connectors/registry_connector.dart';
+import '../connectors/sandbox_transparency_fixtures.dart';
 import '../domain/graph/ownership_graph_engine.dart';
 import '../domain/identifiers/identifier_normalizer.dart';
 import '../generated/protocol.dart';
 
-/// PostgreSQL persistence & live connector hydration service for Earendil.
+/// PostgreSQL persistence & live/sandbox connector hydration service for Earendil.
 class TransparencyRepository {
   const TransparencyRepository();
 
@@ -46,6 +50,16 @@ class TransparencyRepository {
     return savedEntities;
   }
 
+  /// Idempotently seeds the cross-border NZ/AU/UK sandbox group.
+  Future<List<CanonicalEntity>> seedSandboxDemo(Session session) async {
+    final saved = <CanonicalEntity>[];
+    for (final result in SandboxTransparencyFixtures.buildSeedFetchResults()) {
+      final ingested = await ingestFetchResult(session, result);
+      saved.addAll(ingested);
+    }
+    return saved;
+  }
+
   Future<SourceAssertion> _upsertAssertion(
     Session session,
     ConnectorFetchResult result,
@@ -58,7 +72,6 @@ class TransparencyRepository {
     );
     if (existing != null) return existing;
 
-    // Truncate oversized raw payloads defensively to keep rows lean.
     final payload = result.rawPayloadJson.length > 200000
         ? result.rawPayloadJson.substring(0, 200000)
         : result.rawPayloadJson;
@@ -84,7 +97,6 @@ class TransparencyRepository {
   }) async {
     if (record.identifiers.isEmpty) return null;
 
-    // Check if any identifier already maps to an existing CanonicalEntity.
     CanonicalEntity? entity;
     for (final id in record.identifiers) {
       final existingId = await EntityIdentifier.db.findFirstRow(
@@ -112,13 +124,14 @@ class TransparencyRepository {
           entityKind: _toProtocolKind(record.entityKind),
           incorporatedAt: record.incorporatedAt,
           dissolvedAt: record.dissolvedAt,
-          privacySuppressed: false,
+          privacySuppressed: record.privacySuppressed,
           createdAt: now,
           updatedAt: now,
         ),
       );
     } else if (entity.canonicalName != record.canonicalName ||
         entity.status != record.status ||
+        entity.privacySuppressed != record.privacySuppressed ||
         (record.legalForm != null && entity.legalForm == null)) {
       entity = await CanonicalEntity.db.updateRow(
         session,
@@ -127,6 +140,7 @@ class TransparencyRepository {
           status: record.status,
           legalForm: entity.legalForm ?? record.legalForm,
           incorporatedAt: entity.incorporatedAt ?? record.incorporatedAt,
+          privacySuppressed: record.privacySuppressed,
           updatedAt: now,
         ),
       );
@@ -235,7 +249,8 @@ class TransparencyRepository {
     final orderedEntities = <CanonicalEntity>[];
 
     if (trimmed.isNotEmpty) {
-      final cleanId = trimmed.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+      final cleanId =
+          trimmed.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
       if (cleanId.length >= 4) {
         final idMatches = await EntityIdentifier.db.find(
           session,
@@ -249,7 +264,9 @@ class TransparencyRepository {
         for (final m in idMatches) {
           if (matchedIds.add(m.entityId)) {
             final e = await CanonicalEntity.db.findById(session, m.entityId);
-            if (e != null && _matchesFilters(e, country: country, kind: kind)) {
+            if (e != null &&
+                !e.privacySuppressed &&
+                _matchesFilters(e, country: country, kind: kind)) {
               orderedEntities.add(e);
             }
           }
@@ -259,9 +276,11 @@ class TransparencyRepository {
       final nameMatches = await CanonicalEntity.db.find(
         session,
         where: (t) {
-          var cond = t.canonicalName.ilike('%$trimmed%');
+          var cond =
+              t.canonicalName.ilike('%$trimmed%') & t.privacySuppressed.equals(false);
           if (country != null && country.trim().length == 2) {
-            cond = cond & t.primaryJurisdiction.equals(country.trim().toUpperCase());
+            cond = cond &
+                t.primaryJurisdiction.equals(country.trim().toUpperCase());
           }
           if (kind != null) {
             cond = cond & t.entityKind.equals(kind);
@@ -282,7 +301,8 @@ class TransparencyRepository {
         where: (t) {
           Expression cond = Constant.bool(true);
           if (country != null && country.trim().length == 2) {
-            cond = cond & t.primaryJurisdiction.equals(country.trim().toUpperCase());
+            cond = cond &
+                t.primaryJurisdiction.equals(country.trim().toUpperCase());
           }
           if (kind != null) {
             cond = cond & t.entityKind.equals(kind);
@@ -319,12 +339,31 @@ class TransparencyRepository {
         session,
         where: (t) => t.sourceEntityId.equals(id),
       );
+
+      String? sourceRegistry;
+      String? licenseId;
+      var isSandbox = false;
+      if (identifiers.isNotEmpty) {
+        final assertion = await SourceAssertion.db.findById(
+          session,
+          identifiers.first.sourceAssertionId,
+        );
+        if (assertion != null) {
+          sourceRegistry = assertion.sourceRegistry;
+          licenseId = assertion.licenseId;
+          isSandbox = _isSandboxAssertion(assertion);
+        }
+      }
+
       results.add(
         EntitySearchResultDto(
-          entity: entity,
+          entity: _redactEntity(entity),
           identifiers: identifiers,
           parentCount: parentCount,
           childCount: childCount,
+          sourceRegistry: sourceRegistry,
+          licenseId: licenseId,
+          isSandbox: isSandbox,
         ),
       );
     }
@@ -379,7 +418,11 @@ class TransparencyRepository {
     if (entity == null) return null;
 
     if (entity.entityKind == EntityKind.naturalPerson) {
-      await _logPiiAccess(session, entityId: entityId, action: 'getEntityDossier');
+      await _logPiiAccess(
+        session,
+        entityId: entityId,
+        action: 'getEntityDossier',
+      );
     }
 
     final identifiers = await EntityIdentifier.db.find(
@@ -404,7 +447,6 @@ class TransparencyRepository {
     for (final aId in assertionIds) {
       final a = await SourceAssertion.db.findById(session, aId);
       if (a != null) {
-        // Keep payload lightweight over the wire for dossier provenance badges.
         assertions.add(a.copyWith(rawPayloadJson: '{}'));
       }
     }
@@ -416,11 +458,11 @@ class TransparencyRepository {
     final relatedEntities = <CanonicalEntity>[];
     for (final rId in relatedIds) {
       final r = await CanonicalEntity.db.findById(session, rId);
-      if (r != null) relatedEntities.add(r);
+      if (r != null) relatedEntities.add(_redactEntity(r));
     }
 
     return EntityDossierDto(
-      entity: entity,
+      entity: _redactEntity(entity),
       identifiers: identifiers,
       assertions: assertions,
       incomingEdges: incomingEdges,
@@ -470,12 +512,15 @@ class TransparencyRepository {
 
     final nodes = <CanonicalEntity>[];
     final identifiers = <EntityIdentifier>[];
+    final assertionIds = <UuidValue>{
+      for (final e in collectedEdges.values) e.sourceAssertionId,
+    };
     var containsPersonPii = false;
 
     for (final id in visited) {
       final e = await CanonicalEntity.db.findById(session, id);
       if (e != null) {
-        nodes.add(e);
+        nodes.add(_redactEntity(e));
         if (e.entityKind == EntityKind.naturalPerson) {
           containsPersonPii = true;
         }
@@ -484,6 +529,21 @@ class TransparencyRepository {
           where: (t) => t.entityId.equals(id),
         );
         identifiers.addAll(eIds);
+        for (final ident in eIds) {
+          assertionIds.add(ident.sourceAssertionId);
+        }
+      }
+    }
+
+    var isSandboxData = false;
+    final provenanceRegistries = <String>{};
+    for (final aId in assertionIds) {
+      final a = await SourceAssertion.db.findById(session, aId);
+      if (a != null) {
+        provenanceRegistries.add(a.sourceRegistry);
+        if (_isSandboxAssertion(a)) {
+          isSandboxData = true;
+        }
       }
     }
 
@@ -495,6 +555,7 @@ class TransparencyRepository {
       );
     }
 
+    final nodeMapById = {for (final n in nodes) n.id!.toString(): n};
     final graphNodes = <String, GraphNode>{
       for (final n in nodes)
         n.id!.toString(): GraphNode(
@@ -527,6 +588,7 @@ class TransparencyRepository {
     final ubos = <OwnershipStakeDto>[];
     final officers = <OfficerAppointmentDto>[];
     final personCompanies = <PersonCompanyLinkDto>[];
+    final sharedConnections = <SharedConnectionDto>[];
     var cyclesCount = 0;
 
     if (focus.entityKind == EntityKind.naturalPerson) {
@@ -547,6 +609,22 @@ class TransparencyRepository {
             effectiveMinPct: c.effectiveMinPct,
             effectiveMaxPct: c.effectiveMaxPct,
             isUbo: c.isUbo,
+          ),
+        );
+      }
+      for (final sc in analysis.sharedConnections) {
+        final other = nodeMapById[sc.otherEntityId];
+        sharedConnections.add(
+          SharedConnectionDto(
+            otherEntityId: UuidValue.fromString(sc.otherEntityId),
+            otherEntityName: sc.otherEntityName,
+            otherEntityKind: _toProtocolKind(sc.otherEntityKind),
+            privacySuppressed: other?.privacySuppressed ?? false,
+            sharedCompanyIds:
+                sc.sharedCompanyIds.map(UuidValue.fromString).toList(),
+            sharedCompanyNames: sc.sharedCompanyIds
+                .map((cid) => nodeMapById[cid]?.canonicalName ?? cid)
+                .toList(),
           ),
         );
       }
@@ -579,7 +657,7 @@ class TransparencyRepository {
     }
 
     return OwnershipGraphDto(
-      focusEntity: focus,
+      focusEntity: _redactEntity(focus),
       nodes: nodes,
       identifiers: identifiers,
       edges: collectedEdges.values.toList(),
@@ -587,9 +665,149 @@ class TransparencyRepository {
       ubos: ubos,
       officers: officers,
       personCompanies: personCompanies,
+      sharedConnections: sharedConnections,
       detectedCyclesCount: cyclesCount,
+      isSandboxData: isSandboxData,
+      provenanceRegistries: provenanceRegistries.toList()..sort(),
       asOf: evalTime,
     );
+  }
+
+  /// Exports a structured, provenance-hashed JSON dossier for an entity.
+  Future<String?> exportDossierJson(
+    Session session, {
+    required UuidValue entityId,
+  }) async {
+    final dossier = await getEntityDossier(session, entityId: entityId);
+    if (dossier == null) return null;
+    final graph = await getOwnershipGraph(session, entityId: entityId);
+
+    final containsPii = dossier.entity.entityKind == EntityKind.naturalPerson ||
+        (graph?.nodes.any((n) => n.entityKind == EntityKind.naturalPerson) ??
+            false);
+    await AccessAuditLog.db.insertRow(
+      session,
+      AccessAuditLog(
+        actorRef: 'public_explorer',
+        action: 'exportDossierJson',
+        targetEntityId: entityId,
+        containsNaturalPersonPii: containsPii,
+        createdAt: DateTime.now().toUtc(),
+      ),
+    );
+
+    final hasSandbox = dossier.assertions.any(_isSandboxAssertion);
+    final hasLive = dossier.assertions.any((a) => !_isSandboxAssertion(a));
+    final provenanceMode = hasSandbox && hasLive
+        ? 'MIXED'
+        : hasSandbox
+            ? 'SANDBOX_MOCK'
+            : 'LIVE';
+
+    final payload = {
+      'schemaVersion': 'earendil-dossier-v1',
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'provenanceMode': provenanceMode,
+      'entity': {
+        'id': dossier.entity.id?.toString(),
+        'canonicalName': dossier.entity.canonicalName,
+        'entityKind': dossier.entity.entityKind.name,
+        'primaryJurisdiction': dossier.entity.primaryJurisdiction,
+        'status': dossier.entity.status,
+        'legalForm': dossier.entity.legalForm,
+        'privacySuppressed': dossier.entity.privacySuppressed,
+      },
+      'identifiers': dossier.identifiers
+          .map(
+            (i) => {
+              'country': i.country,
+              'scheme': i.scheme.name,
+              'value': i.value,
+              'status': i.status,
+              'isPrimary': i.isPrimary,
+            },
+          )
+          .toList(),
+      'ownershipAnalysis': graph == null
+          ? null
+          : {
+              'asOf': graph.asOf.toIso8601String(),
+              'detectedCyclesCount': graph.detectedCyclesCount,
+              'provenanceRegistries': graph.provenanceRegistries,
+              'ubos': graph.ubos
+                  .map(
+                    (u) => {
+                      'ownerId': u.ownerId.toString(),
+                      'ownerName': u.ownerName,
+                      'ownerKind': u.ownerKind.name,
+                      'effectiveMinPct': u.effectiveMinPct,
+                      'effectiveMaxPct': u.effectiveMaxPct,
+                      'isConfirmedUbo': u.isConfirmedUbo,
+                      'pathCount': u.pathCount,
+                    },
+                  )
+                  .toList(),
+              'stakes': graph.stakes
+                  .map(
+                    (s) => {
+                      'ownerId': s.ownerId.toString(),
+                      'ownerName': s.ownerName,
+                      'ownerKind': s.ownerKind.name,
+                      'effectiveMinPct': s.effectiveMinPct,
+                      'effectiveMaxPct': s.effectiveMaxPct,
+                      'isUbo': s.isUbo,
+                      'pathCount': s.pathCount,
+                    },
+                  )
+                  .toList(),
+              'officers': graph.officers
+                  .map(
+                    (o) => {
+                      'officerId': o.officerId.toString(),
+                      'officerName': o.officerName,
+                      'roleBasis': o.roleBasis,
+                    },
+                  )
+                  .toList(),
+              'personCompanies': graph.personCompanies
+                  .map(
+                    (c) => {
+                      'companyId': c.companyId.toString(),
+                      'companyName': c.companyName,
+                      'jurisdiction': c.jurisdiction,
+                      'isDirectorOrOfficer': c.isDirectorOrOfficer,
+                      'effectiveMinPct': c.effectiveMinPct,
+                      'effectiveMaxPct': c.effectiveMaxPct,
+                      'isUbo': c.isUbo,
+                    },
+                  )
+                  .toList(),
+              'sharedConnections': graph.sharedConnections
+                  .map(
+                    (sc) => {
+                      'otherEntityId': sc.otherEntityId.toString(),
+                      'otherEntityName': sc.otherEntityName,
+                      'otherEntityKind': sc.otherEntityKind.name,
+                      'privacySuppressed': sc.privacySuppressed,
+                      'sharedCompanyNames': sc.sharedCompanyNames,
+                    },
+                  )
+                  .toList(),
+            },
+      'sourceAssertions': dossier.assertions
+          .map(
+            (a) => {
+              'sourceRegistry': a.sourceRegistry,
+              'licenseId': a.licenseId,
+              'sourceUrl': a.sourceUrl,
+              'observedAt': a.observedAt.toIso8601String(),
+              'payloadSha256': a.payloadSha256,
+            },
+          )
+          .toList(),
+    };
+
+    return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
   Future<TransparencyStatsDto> getStats(
@@ -622,16 +840,17 @@ class TransparencyRepository {
     );
   }
 
-  /// Ensures the database has real, live CC0-1.0 GLEIF corporate groups hydrated on first visit.
+  /// Ensures live CC0-1.0 GLEIF groups and (when mock connectors are active) the
+  /// cross-border NZ/AU/UK sandbox group are hydrated idempotently.
   Future<List<EntitySearchResultDto>> ensureShowcaseSeeded(
     Session session, {
-    required GleifConnector gleif,
+    required EarendilConnectorRegistry connectors,
   }) async {
-    final existingCount = await CanonicalEntity.db.count(session);
-    if (existingCount == 0) {
-      // Hydrate two iconic ANZ corporate groups from live GLEIF Level 1 + Level 2 APIs:
-      // 1) Fonterra Co-operative Group Limited (549300NCQQ9E4O5JX172)
-      // 2) Air New Zealand Limited (2549005EEIR2FNT5R792)
+    final gleifCount = await SourceAssertion.db.count(
+      session,
+      where: (t) => t.sourceRegistry.equals('gleif'),
+    );
+    if (gleifCount == 0) {
       const showcaseLeis = [
         '549300NCQQ9E4O5JX172',
         '2549005EEIR2FNT5R792',
@@ -642,17 +861,28 @@ class TransparencyRepository {
           scheme: DomainIdentifierScheme.gleifLei,
           value: leiStr,
         );
-        final lookup = await gleif.lookupByIdentifier(norm);
+        final lookup = await connectors.gleif.lookupByIdentifier(norm);
         if (lookup != null && lookup.entities.isNotEmpty) {
           await ingestFetchResult(session, lookup);
-          final rels = await gleif.fetchRelationships(norm);
+          final rels = await connectors.gleif.fetchRelationships(norm);
           await ingestFetchResult(session, rels);
         }
       }
     }
 
-    return searchLocal(session, query: '', limit: 12);
+    if (connectors.hasAnySandboxMock) {
+      await seedSandboxDemo(session);
+    }
+
+    return searchLocal(session, query: '', limit: 16);
   }
+
+  CanonicalEntity _redactEntity(CanonicalEntity e) =>
+      e.privacySuppressed ? e.copyWith(canonicalName: '[Suppressed]') : e;
+
+  bool _isSandboxAssertion(SourceAssertion a) =>
+      a.licenseId == SandboxTransparencyFixtures.sandboxLicenseId ||
+      a.sourceRegistry.endsWith('_mock');
 
   Future<void> _logPiiAccess(
     Session session, {

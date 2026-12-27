@@ -1,0 +1,8 @@
+class: SharedConnectionDto
+fields:
+  otherEntityId: UuidValue
+  otherEntityName: String
+  otherEntityKind: EntityKind
+  privacySuppressed: bool
+  sharedCompanyIds: List<UuidValue>
+  sharedCompanyNames: List<String>
