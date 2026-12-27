@@ -1,0 +1,10 @@
+enum: IdentifierScheme
+serialized: byName
+values:
+  - nzbn
+  - nzCompanyNumber
+  - auAbn
+  - auAcn
+  - gleifLei
+  - ukCrn
+  - other

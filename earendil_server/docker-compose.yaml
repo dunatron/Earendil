@@ -1,0 +1,44 @@
+services:
+  # Development services
+  postgres:
+    image: ghcr.io/serverpod/postgres:16
+    ports:
+      - "8090:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: earendil
+      POSTGRES_PASSWORD: "eoktwEPToNqbNAIn0IZ1Y1m0OzQuGuoL"
+    volumes:
+      - earendil_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:6.2.6
+    ports:
+      - "8091:6379"
+    command: redis-server --requirepass "12Ko4nqRK75CZY1YKUy9pmrq3ffLp3qv"
+    environment:
+      - REDIS_REPLICATION_MODE=master
+
+  # Test services
+  postgres_test:
+    image: ghcr.io/serverpod/postgres:16
+    ports:
+      - "9090:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: earendil_test
+      POSTGRES_PASSWORD: "7GYrHHGtOwszzzFLfcbTiYlzdvFKs3nb"
+    volumes:
+      - earendil_test_data:/var/lib/postgresql/data
+
+  redis_test:
+    image: redis:6.2.6
+    ports:
+      - "9091:6379"
+    command: redis-server --requirepass "oH8wKJ4SqHsVsrCMYc397Meto4nsbjLl"
+    environment:
+      - REDIS_REPLICATION_MODE=master
+
+volumes:
+  earendil_data:
+  earendil_test_data:

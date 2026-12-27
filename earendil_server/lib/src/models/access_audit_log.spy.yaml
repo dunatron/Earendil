@@ -1,0 +1,14 @@
+class: AccessAuditLog
+table: access_audit_log
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  actorRef: String
+  action: String
+  targetEntityId: UuidValue?
+  containsNaturalPersonPii: bool, default=false
+  createdAt: DateTime, default=now
+indexes:
+  access_audit_log_target_idx:
+    fields: targetEntityId
+  access_audit_log_created_idx:
+    fields: createdAt

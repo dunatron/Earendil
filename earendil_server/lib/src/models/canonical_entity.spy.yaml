@@ -1,0 +1,19 @@
+class: CanonicalEntity
+table: canonical_entity
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  canonicalName: String
+  legalForm: String?
+  primaryJurisdiction: String
+  status: String
+  entityKind: EntityKind
+  incorporatedAt: DateTime?
+  dissolvedAt: DateTime?
+  privacySuppressed: bool, default=false
+  createdAt: DateTime, default=now
+  updatedAt: DateTime, default=now
+indexes:
+  canonical_entity_name_idx:
+    fields: canonicalName
+  canonical_entity_kind_jurisdiction_idx:
+    fields: entityKind, primaryJurisdiction

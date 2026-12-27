@@ -1,0 +1,8 @@
+class: NormalizedIdentifierDto
+fields:
+  country: String
+  scheme: IdentifierScheme
+  rawValue: String
+  normalizedValue: String
+  isValid: bool
+  validationMessage: String?

@@ -1,0 +1,7 @@
+enum: AssertionState
+serialized: byName
+values:
+  - verified
+  - selfReported
+  - unknown
+  - exempt

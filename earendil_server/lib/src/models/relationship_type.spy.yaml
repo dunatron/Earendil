@@ -1,0 +1,9 @@
+enum: RelationshipType
+serialized: byName
+values:
+  - shareholding
+  - votingRights
+  - controlRight
+  - parentConsolidating
+  - ultimateParent
+  - officerDirector

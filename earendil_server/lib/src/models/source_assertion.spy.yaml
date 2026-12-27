@@ -1,0 +1,16 @@
+class: SourceAssertion
+table: source_assertion
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  sourceRegistry: String
+  sourceUrl: String
+  payloadSha256: String
+  rawPayloadJson: String
+  licenseId: String
+  observedAt: DateTime
+  ingestedAt: DateTime, default=now
+indexes:
+  source_assertion_registry_idx:
+    fields: sourceRegistry
+  source_assertion_sha256_idx:
+    fields: payloadSha256

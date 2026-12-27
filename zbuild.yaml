@@ -1,0 +1,69 @@
+# Zylvani Build architecture configuration (v2) — Earendil.
+# Core mission: Global company & people transparency and ownership graph.
+version: 2
+project: "earendil"
+
+ignore:
+  - "**/generated/**"
+  - "**/*.g.dart"
+  - "earendil_client/lib/src/protocol/**"
+  - "earendil_server/lib/src/generated/**"
+
+layers:
+  domain:
+    allow: []
+    paths:
+      - "earendil_server/lib/src/domain/**"
+  connectors:
+    allow: [domain]
+    paths:
+      - "earendil_server/lib/src/connectors/**"
+  resolution:
+    allow: [domain, connectors]
+    paths:
+      - "earendil_server/lib/src/resolution/**"
+  graph:
+    allow: [domain]
+    paths:
+      - "earendil_server/lib/src/graph/**"
+  infrastructure:
+    allow: [domain, connectors, resolution, graph]
+    paths:
+      - "earendil_server/lib/src/models/**/*.spy.yaml"
+      - "earendil_server/lib/src/infra/**"
+  interface:
+    allow: [domain, connectors, resolution, graph, infrastructure]
+    paths:
+      - "earendil_server/lib/src/endpoints/**"
+      - "earendil_server/lib/src/auth/**"
+      - "earendil_server/lib/src/web/**"
+      - "earendil_server/lib/src/cache_busting.dart"
+      - "earendil_client/lib/**"
+      - "earendil_flutter/lib/**"
+  composition:
+    allow: [domain, connectors, resolution, graph, infrastructure, interface]
+    paths:
+      - "earendil_server/bin/**"
+      - "earendil_server/lib/server.dart"
+      - "earendil_server/lib/src/greetings/**"
+
+contexts:
+  identifiers:
+    paths:
+      - "earendil_server/lib/src/domain/identifiers/**"
+  ownership_graph:
+    paths:
+      - "earendil_server/lib/src/domain/graph/**"
+  connectors:
+    paths:
+      - "earendil_server/lib/src/connectors/**"
+  models:
+    paths:
+      - "earendil_server/lib/src/models/**/*.spy.yaml"
+  api:
+    paths:
+      - "earendil_server/lib/src/endpoints/**"
+      - "earendil_client/lib/**"
+  ui:
+    paths:
+      - "earendil_flutter/lib/**"
