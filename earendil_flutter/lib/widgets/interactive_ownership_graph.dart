@@ -28,6 +28,11 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   final TransformationController _transformController =
       TransformationController();
   double _zoom = 1.0;
+  double _lastCanvasWidth = 640.0;
+  double _lastCanvasHeight = 420.0;
+  double _lastViewportWidth = 640.0;
+  double _lastViewportHeight = 420.0;
+  UuidValue? _fittedForFocusId;
 
   static const double _nodeWidth = 204;
   static const double _nodeHeight = 82;
@@ -40,7 +45,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   void didUpdateWidget(covariant InteractiveOwnershipGraph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id) {
-      _resetView();
+      _fittedForFocusId = null;
     }
   }
 
@@ -56,9 +61,38 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     _transformController.value = Matrix4.diagonal3Values(clamped, clamped, 1.0);
   }
 
+  void _applyFitTransform({
+    required double viewportWidth,
+    required double viewportHeight,
+    required double canvasWidth,
+    required double canvasHeight,
+    bool updateState = true,
+  }) {
+    final scaleX = (viewportWidth - 16) / canvasWidth;
+    final scaleY = (viewportHeight - 68) / canvasHeight;
+    final fitScale = math.min(1.0, math.min(scaleX, scaleY)).clamp(0.45, 1.0);
+    final dx = math.max(0.0, (viewportWidth - canvasWidth * fitScale) / 2);
+    const dy = 36.0;
+    final matrix = Matrix4.identity()
+      ..setEntry(0, 3, dx)
+      ..setEntry(1, 3, dy)
+      ..setEntry(0, 0, fitScale)
+      ..setEntry(1, 1, fitScale);
+    _transformController.value = matrix;
+    if (updateState && mounted) {
+      setState(() => _zoom = fitScale);
+    } else {
+      _zoom = fitScale;
+    }
+  }
+
   void _resetView() {
-    setState(() => _zoom = 1.0);
-    _transformController.value = Matrix4.identity();
+    _applyFitTransform(
+      viewportWidth: _lastViewportWidth,
+      viewportHeight: _lastViewportHeight,
+      canvasWidth: _lastCanvasWidth,
+      canvasHeight: _lastCanvasHeight,
+    );
   }
 
   _GraphLayout _computeLayout(OwnershipGraphDto graph) {
@@ -218,7 +252,25 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
         ? const Color(0xFF93C5FD)
         : const Color(0xFF1D4ED8);
 
-    return Container(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final vpW = constraints.maxWidth.isFinite ? constraints.maxWidth : 640.0;
+        final vpH = widget.height;
+        _lastViewportWidth = vpW;
+        _lastViewportHeight = vpH;
+        _lastCanvasWidth = layout.width;
+        _lastCanvasHeight = layout.height;
+        if (_fittedForFocusId != focusId) {
+          _fittedForFocusId = focusId;
+          _applyFitTransform(
+            viewportWidth: vpW,
+            viewportHeight: vpH,
+            canvasWidth: layout.width,
+            canvasHeight: layout.height,
+            updateState: false,
+          );
+        }
+        return Container(
       height: widget.height,
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
@@ -389,6 +441,8 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
           ),
         ],
       ),
+    );
+      },
     );
   }
 
