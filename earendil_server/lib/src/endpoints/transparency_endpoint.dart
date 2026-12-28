@@ -210,6 +210,7 @@ class TransparencyEndpoint extends Endpoint {
       session,
       entityId: entityId,
       ofacConnector: _connectors.usOfacSdn,
+      unConnector: _connectors.unSanctions,
     );
   }
 
@@ -223,6 +224,7 @@ class TransparencyEndpoint extends Endpoint {
       session,
       queryName: queryName,
       ofacConnector: _connectors.usOfacSdn,
+      unConnector: _connectors.unSanctions,
     );
   }
 

@@ -12,6 +12,7 @@ import 'au_asic_connector.dart';
 import 'env_gated_connectors.dart';
 import 'gleif_connector.dart';
 import 'registry_connector.dart';
+import 'un_sanctions_connector.dart';
 import 'us_ofac_sdn_connector.dart';
 import 'us_sec_edgar_connector.dart';
 
@@ -20,6 +21,7 @@ class EarendilConnectorRegistry {
     GleifConnector? gleif,
     UsSecEdgarConnector? usSecEdgar,
     UsOfacSdnConnector? usOfacSdn,
+    UnSanctionsConnector? unSanctions,
     AuAsicConnector? auAsic,
     RegistryConnector? nzMbie,
     RegistryConnector? auAbr,
@@ -27,6 +29,7 @@ class EarendilConnectorRegistry {
   })  : gleif = gleif ?? GleifConnector(),
         usSecEdgar = usSecEdgar ?? UsSecEdgarConnector(),
         usOfacSdn = usOfacSdn ?? UsOfacSdnConnector(),
+        unSanctions = unSanctions ?? UnSanctionsConnector(),
         auAsic = auAsic ?? const AuAsicConnector(),
         nzMbie = nzMbie ?? _resolveNzMbie(Platform.environment),
         auAbr = auAbr ?? _resolveAuAbr(Platform.environment),
@@ -37,6 +40,7 @@ class EarendilConnectorRegistry {
     GleifConnector? gleif,
     UsSecEdgarConnector? usSecEdgar,
     UsOfacSdnConnector? usOfacSdn,
+    UnSanctionsConnector? unSanctions,
     AuAsicConnector? auAsic,
   }) {
     final env = environment ?? Platform.environment;
@@ -44,6 +48,7 @@ class EarendilConnectorRegistry {
       gleif: gleif ?? GleifConnector(),
       usSecEdgar: usSecEdgar ?? UsSecEdgarConnector(),
       usOfacSdn: usOfacSdn ?? UsOfacSdnConnector(),
+      unSanctions: unSanctions ?? UnSanctionsConnector(),
       auAsic: auAsic ?? const AuAsicConnector(),
       nzMbie: _resolveNzMbie(env),
       auAbr: _resolveAuAbr(env),
@@ -54,13 +59,22 @@ class EarendilConnectorRegistry {
   final GleifConnector gleif;
   final UsSecEdgarConnector usSecEdgar;
   final UsOfacSdnConnector usOfacSdn;
+  final UnSanctionsConnector unSanctions;
   final AuAsicConnector auAsic;
   final RegistryConnector nzMbie;
   final RegistryConnector auAbr;
   final RegistryConnector ukCh;
 
-  List<RegistryConnector> get all =>
-      [gleif, usSecEdgar, usOfacSdn, auAsic, nzMbie, auAbr, ukCh];
+  List<RegistryConnector> get all => [
+        gleif,
+        usSecEdgar,
+        usOfacSdn,
+        unSanctions,
+        auAsic,
+        nzMbie,
+        auAbr,
+        ukCh,
+      ];
 
   /// Connectors backed by swappable env-gated live/sandbox implementations.
   List<RegistryConnector> get swappableConnectors => [nzMbie, auAbr, ukCh];

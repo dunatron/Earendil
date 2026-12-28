@@ -17,6 +17,7 @@ class OfacSdnEntry {
     required this.coreTokens,
     this.title,
     this.remarks,
+    this.sourceList = 'US OFAC SDN',
   });
 
   final String uid;
@@ -28,6 +29,7 @@ class OfacSdnEntry {
   final Set<String> coreTokens;
   final String? title;
   final String? remarks;
+  final String sourceList;
 }
 
 class SanctionsMatchRecord {
@@ -41,6 +43,7 @@ class SanctionsMatchRecord {
     required this.confidence,
     this.matchedEntityId,
     this.remarks,
+    this.sourceList = 'US OFAC SDN',
   });
 
   final String? matchedEntityId;
@@ -52,6 +55,7 @@ class SanctionsMatchRecord {
   final String? remarks;
   final String matchType;
   final double confidence;
+  final String sourceList;
 }
 
 class OfacSdnIndex {
@@ -60,6 +64,7 @@ class OfacSdnIndex {
     required this.listSha256,
     required this.loadedAt,
     required this.sourceUrl,
+    this.sourceList = 'US OFAC SDN',
   }) : _tokenIndex = _buildTokenIndex(entries),
        _exactRawIndex = _buildExactIndex(entries, (e) => e.rawNormalized),
        _exactCoreIndex = _buildExactIndex(entries, (e) => e.coreNormalized);
@@ -68,6 +73,7 @@ class OfacSdnIndex {
   final String listSha256;
   final DateTime loadedAt;
   final String sourceUrl;
+  final String sourceList;
 
   final Map<String, List<int>> _tokenIndex;
   final Map<String, List<int>> _exactRawIndex;
@@ -349,7 +355,8 @@ class SanctionsScreeningEngine {
 
     for (final idx in candidateIndices) {
       final entry = index.entries[idx];
-      if (!seenUids.add(entry.uid)) continue;
+      final baseUid = entry.uid.split('#').first;
+      if (!seenUids.add(baseUid)) continue;
 
       if (isNaturalPerson &&
           entry.sdnType != 'individual' &&
@@ -378,6 +385,7 @@ class SanctionsScreeningEngine {
           remarks: entry.remarks,
           matchType: scored.$1,
           confidence: scored.$2,
+          sourceList: entry.sourceList,
         ),
       );
     }
@@ -564,5 +572,203 @@ class SanctionsScreeningEngine {
       }
     }
     return rows;
+  }
+
+  /// Parses the official UN Security Council Consolidated Sanctions List XML
+  /// (`consolidated.xml`, UN Public Domain) into normalized [OfacSdnEntry] rows
+  /// covering both `<INDIVIDUAL>` and `<ENTITY>` records plus their aliases.
+  static List<OfacSdnEntry> parseUnConsolidatedXmlEntries(String xmlText) {
+    final entries = <OfacSdnEntry>[];
+    if (xmlText.trim().isEmpty) return entries;
+
+    final indRegex = RegExp(
+      r'<INDIVIDUAL\b[^>]*>(.*?)</INDIVIDUAL>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    for (final m in indRegex.allMatches(xmlText)) {
+      _extractUnBlock(
+        block: m.group(1) ?? '',
+        sdnType: 'individual',
+        aliasBlockTag: 'INDIVIDUAL_ALIAS',
+        out: entries,
+      );
+    }
+
+    final entRegex = RegExp(
+      r'<ENTITY\b[^>]*>(.*?)</ENTITY>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    for (final m in entRegex.allMatches(xmlText)) {
+      _extractUnBlock(
+        block: m.group(1) ?? '',
+        sdnType: 'entity',
+        aliasBlockTag: 'ENTITY_ALIAS',
+        out: entries,
+      );
+    }
+
+    return entries;
+  }
+
+  /// Convenience builder returning a searchable [OfacSdnIndex] for the UN
+  /// Security Council Consolidated Sanctions List.
+  static OfacSdnIndex buildUnConsolidatedIndex({
+    required String xmlText,
+    required String listSha256,
+    required String sourceUrl,
+    DateTime? loadedAt,
+  }) {
+    return OfacSdnIndex(
+      entries: parseUnConsolidatedXmlEntries(xmlText),
+      listSha256: listSha256,
+      loadedAt: (loadedAt ?? DateTime.now()).toUtc(),
+      sourceUrl: sourceUrl,
+      sourceList: 'UN Consolidated',
+    );
+  }
+
+  /// Screens a name across multiple sanctions indexes (e.g., US OFAC SDN + UN
+  /// Security Council Consolidated) in a single unified pass, tagging each hit
+  /// with its source list and sorting by confidence descending.
+  static List<SanctionsMatchRecord> screenNameAcrossIndexes({
+    required List<OfacSdnIndex> indexes,
+    required String queryName,
+    String? entityId,
+    bool isNaturalPerson = false,
+    bool allowDistinctiveSingleToken = false,
+    int maxMatches = 12,
+  }) {
+    final combined = <SanctionsMatchRecord>[];
+    final seen = <String>{};
+    for (final index in indexes) {
+      if (index.entries.isEmpty) continue;
+      final hits = screenName(
+        index: index,
+        queryName: queryName,
+        entityId: entityId,
+        isNaturalPerson: isNaturalPerson,
+        allowDistinctiveSingleToken: allowDistinctiveSingleToken,
+        maxMatches: maxMatches,
+      );
+      for (final h in hits) {
+        final key = '${h.sourceList}:${h.sdnUid.split('#').first}';
+        if (seen.add(key)) {
+          combined.add(h);
+        }
+      }
+    }
+    combined.sort((a, b) {
+      final c = b.confidence.compareTo(a.confidence);
+      if (c != 0) return c;
+      return a.sdnName.compareTo(b.sdnName);
+    });
+    if (combined.length > maxMatches) {
+      return combined.sublist(0, maxMatches);
+    }
+    return combined;
+  }
+
+  static void _extractUnBlock({
+    required String block,
+    required String sdnType,
+    required String aliasBlockTag,
+    required List<OfacSdnEntry> out,
+  }) {
+    final dataId = _extractXmlTag(block, 'DATAID') ?? '';
+    final refNum = _extractXmlTag(block, 'REFERENCE_NUMBER') ?? '';
+    final uid = refNum.isNotEmpty
+        ? 'UN-$refNum'
+        : (dataId.isNotEmpty ? 'UN-$dataId' : '');
+    if (uid.isEmpty) return;
+
+    final nameParts = <String>[
+      for (final tag in const [
+        'FIRST_NAME',
+        'SECOND_NAME',
+        'THIRD_NAME',
+        'FOURTH_NAME',
+      ])
+        if ((_extractXmlTag(block, tag) ?? '').isNotEmpty)
+          _extractXmlTag(block, tag)!,
+    ];
+    final primaryName = nameParts.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (primaryName.isEmpty) return;
+
+    final listType = _extractXmlTag(block, 'UN_LIST_TYPE') ?? '';
+    final program = listType.isNotEmpty ? 'UN-$listType' : 'UN-CONSOLIDATED';
+    final rawComments = _extractXmlTag(block, 'COMMENTS1');
+    final remarks = rawComments == null
+        ? null
+        : (rawComments.length > 240
+            ? '${rawComments.substring(0, 237)}…'
+            : rawComments);
+
+    void addCandidate(String candidateName, {String? candidateUid, String? note}) {
+      final rawNorm = normalizeRaw(candidateName);
+      final tokens = extractCoreTokens(candidateName);
+      if (rawNorm.isEmpty || tokens.isEmpty) return;
+      final sorted = tokens.toList()..sort();
+      out.add(
+        OfacSdnEntry(
+          uid: candidateUid ?? uid,
+          sdnName: candidateName,
+          sdnType: sdnType,
+          program: program,
+          rawNormalized: rawNorm,
+          coreNormalized: sorted.join(' '),
+          coreTokens: tokens,
+          remarks: note ?? remarks,
+          sourceList: 'UN Consolidated',
+        ),
+      );
+    }
+
+    addCandidate(primaryName);
+
+    final aliasRegex = RegExp(
+      '<$aliasBlockTag\\b[^>]*>(.*?)</$aliasBlockTag>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    var aliasIdx = 0;
+    for (final am in aliasRegex.allMatches(block)) {
+      final aliasName = _extractXmlTag(am.group(1) ?? '', 'ALIAS_NAME');
+      if (aliasName == null ||
+          aliasName.length < 3 ||
+          aliasName.toUpperCase() == primaryName.toUpperCase()) {
+        continue;
+      }
+      aliasIdx++;
+      addCandidate(
+        aliasName,
+        candidateUid: '$uid#alias-$aliasIdx',
+        note: 'Alias of $primaryName${remarks != null ? ' · $remarks' : ''}',
+      );
+    }
+  }
+
+  static String? _extractXmlTag(String block, String tag) {
+    final m = RegExp(
+      '<$tag\\b[^>]*>(.*?)</$tag>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(block);
+    if (m == null) return null;
+    final decoded = _decodeXmlEntities(m.group(1) ?? '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return decoded.isEmpty ? null : decoded;
+  }
+
+  static String _decodeXmlEntities(String input) {
+    return input
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&apos;', "'")
+        .replaceAll('&#39;', "'");
   }
 }

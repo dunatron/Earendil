@@ -9,3 +9,4 @@ fields:
   checkedAt: DateTime
   isClear: bool
   matches: List<SanctionsMatchDto>
+  sourcesSummary: String?

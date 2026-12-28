@@ -63,6 +63,7 @@ class _TransparencyExplorerScreenState
   OwnershipDiffDto? _ownershipDiff;
   SanctionsScreeningResultDto? _sanctionsResult;
   bool _isScreeningSanctions = false;
+  bool _showAllAssertions = false;
   String? _sanctionsError;
   UuidValue? _selectedEntityId;
   final List<({UuidValue id, String name, EntityKind kind})> _trail = [];
@@ -238,6 +239,7 @@ class _TransparencyExplorerScreenState
     syncBrowserUrl(entityId: entityId, asOfPreset: _asOfPreset);
     setState(() {
       _selectedEntityId = entityId;
+      _showAllAssertions = false;
       _isLoadingDetail = true;
       _errorMessage = null;
       _linkCopied = false;
@@ -377,7 +379,7 @@ class _TransparencyExplorerScreenState
       if (!mounted || _selectedEntityId != entityId) return;
       setState(() {
         _isScreeningSanctions = false;
-        _sanctionsError = 'OFAC SDN check unavailable: $e';
+        _sanctionsError = 'Sanctions screening unavailable: $e';
       });
     }
   }
@@ -1539,12 +1541,43 @@ class _TransparencyExplorerScreenState
                 ),
               ),
             const SizedBox(height: 14),
-            _sectionLabel(
-              colors,
-              'Immutable Source Assertions (${dossier.assertions.length})',
+            Row(
+              children: [
+                Expanded(
+                  child: _sectionLabel(
+                    colors,
+                    'Immutable Source Assertions (${dossier.assertions.length})',
+                  ),
+                ),
+                if (dossier.assertions.length > 3)
+                  InkWell(
+                    onTap: () => setState(
+                      () => _showAllAssertions = !_showAllAssertions,
+                    ),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        _showAllAssertions
+                            ? 'Show fewer'
+                            : 'Show all (${dossier.assertions.length})',
+                        style: TextStyle(
+                          color: colors.accent,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 8),
-            for (final a in dossier.assertions)
+            for (final a in (_showAllAssertions
+                ? dossier.assertions
+                : dossier.assertions.take(3)))
               Container(
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.all(10),
@@ -2546,7 +2579,9 @@ class _TransparencyExplorerScreenState
                           isSandbox: isSandbox,
                           sourceRegistry: c.statusLabel,
                           licenseId: c.licenseId,
-                          overrideText: '${c.statusLabel.toUpperCase()} · ${c.licenseId}',
+                          overrideText: isSandbox
+                              ? 'SANDBOX MOCK'
+                              : '${c.statusLabel.toUpperCase()} · ${c.licenseId}',
                         ),
                       ],
                     ),
@@ -2803,7 +2838,7 @@ class _TransparencyExplorerScreenState
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Screening graph entities against live US Treasury OFAC SDN…',
+                'Screening graph entities against live US OFAC SDN + UN Consolidated…',
                 style: TextStyle(color: colors.textMuted, fontSize: 12),
               ),
             ),
@@ -2876,8 +2911,8 @@ class _TransparencyExplorerScreenState
               Expanded(
                 child: Text(
                   result.isClear
-                      ? 'OFAC SDN: Clear · ${result.screenedEntitiesCount} graph entit${result.screenedEntitiesCount == 1 ? 'y' : 'ies'} screened against ${result.totalSdnEntries} live SDN entries'
-                      : 'OFAC SDN: ${result.matches.length} potential match${result.matches.length == 1 ? '' : 'es'} across ${result.screenedEntitiesCount} graph entities',
+                      ? 'Sanctions Clear (OFAC + UN) · ${result.screenedEntitiesCount} graph entit${result.screenedEntitiesCount == 1 ? 'y' : 'ies'} screened against ${result.totalSdnEntries} live entries'
+                      : 'Sanctions Alert (OFAC + UN): ${result.matches.length} potential match${result.matches.length == 1 ? '' : 'es'} across ${result.screenedEntitiesCount} graph entities',
                   style: TextStyle(
                     color: tint,
                     fontSize: 12,
@@ -2904,7 +2939,7 @@ class _TransparencyExplorerScreenState
           ),
           const SizedBox(height: 3),
           Text(
-            'US Treasury OFAC SDN (${result.licenseId}) · List SHA-256: $shortSha…',
+            '${result.sourcesSummary ?? 'US OFAC SDN + UN Consolidated'} · SHA-256: $shortSha…',
             style: TextStyle(color: colors.textMuted, fontSize: 11),
           ),
           if (result.matches.isNotEmpty) ...[
@@ -2913,7 +2948,7 @@ class _TransparencyExplorerScreenState
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  '• ${m.matchedEntityName} → ${m.sdnName} (UID ${m.sdnUid} · ${m.program} · ${(m.confidence * 100).round()}%)',
+                  '• [${m.sourceList ?? 'US OFAC SDN'}] ${m.matchedEntityName} → ${m.sdnName} (${m.sdnUid} · ${m.program} · ${(m.confidence * 100).round()}%)',
                   style: TextStyle(
                     color: colors.text,
                     fontSize: 11.5,

@@ -9,3 +9,4 @@ fields:
   remarks: String?
   matchType: String
   confidence: double
+  sourceList: String?

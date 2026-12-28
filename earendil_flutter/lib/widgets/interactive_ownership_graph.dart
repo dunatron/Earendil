@@ -45,6 +45,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   String? _svgExportFeedback;
   final TextEditingController _nodeSearchController = TextEditingController();
   String _nodeSearchQuery = '';
+  String? _selectedJurisdiction;
   _GraphLayout? _lastLayout;
 
   static const double _nodeWidth = 238;
@@ -67,6 +68,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
       if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id) {
         _edgeFilter = GraphEdgeFilter.all;
         _nodeSearchQuery = '';
+        _selectedJurisdiction = null;
         _nodeSearchController.clear();
       }
     }
@@ -307,6 +309,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
       GraphEdgeFilter.officers,
       rawLayer,
     );
+    final cycleEdgeKeys = GraphSvgExporter.detectCycleEdgeKeys(graph.edges);
     final cycleEdges = GraphSvgExporter.filterEdges(
       graph.edges,
       GraphEdgeFilter.cycles,
@@ -336,15 +339,42 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     }
     _lastLayout = layout;
 
+    // Compute jurisdiction breakdown across all laid-out nodes.
+    final jurisdictionCountMap = <String, int>{};
+    for (final node in layout.nodeById.values) {
+      final code = node.primaryJurisdiction.trim().toUpperCase();
+      if (code.isNotEmpty) {
+        jurisdictionCountMap[code] = (jurisdictionCountMap[code] ?? 0) + 1;
+      }
+    }
+    final sortedJurisdictions = jurisdictionCountMap.entries.toList()
+      ..sort((a, b) {
+        final c = b.value.compareTo(a.value);
+        if (c != 0) return c;
+        return a.key.compareTo(b.key);
+      });
+    final activeJurisdiction =
+        (_selectedJurisdiction != null &&
+                jurisdictionCountMap.containsKey(_selectedJurisdiction))
+            ? _selectedJurisdiction
+            : null;
+
     final normalizedSearch = _nodeSearchQuery.trim().toLowerCase();
+    final hasActiveHighlight =
+        normalizedSearch.isNotEmpty || activeJurisdiction != null;
     final matchedNodeIds = <UuidValue>{};
-    if (normalizedSearch.isNotEmpty) {
+    if (hasActiveHighlight) {
       for (final entry in layout.nodeById.entries) {
         final node = entry.value;
+        final nodeJur = node.primaryJurisdiction.trim().toUpperCase();
         final idVal = primaryIdByEntity[entry.key]?.value ?? '';
-        if (node.canonicalName.toLowerCase().contains(normalizedSearch) ||
-            node.primaryJurisdiction.toLowerCase().contains(normalizedSearch) ||
-            idVal.toLowerCase().contains(normalizedSearch)) {
+        final matchesJur =
+            activeJurisdiction == null || nodeJur == activeJurisdiction;
+        final matchesText = normalizedSearch.isEmpty ||
+            node.canonicalName.toLowerCase().contains(normalizedSearch) ||
+            nodeJur.toLowerCase().contains(normalizedSearch) ||
+            idVal.toLowerCase().contains(normalizedSearch);
+        if (matchesJur && matchesText) {
           matchedNodeIds.add(entry.key);
         }
       }
@@ -654,6 +684,119 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
               ],
             ),
           ),
+          // Interactive Jurisdiction Breakdown Strip (click to highlight nodes by country).
+          if (sortedJurisdictions.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: colors.bg,
+                border: Border(bottom: BorderSide(color: colors.border)),
+              ),
+              child: Wrap(
+                spacing: 5,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.public_rounded,
+                        size: 12,
+                        color: colors.textMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Jurisdictions:',
+                        style: TextStyle(
+                          color: colors.textMuted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  for (final entry in sortedJurisdictions.take(8))
+                    InkWell(
+                      onTap: () {
+                        final next =
+                            activeJurisdiction == entry.key ? null : entry.key;
+                        setState(() => _selectedJurisdiction = next);
+                        if (next != null) {
+                          for (final n in layout.nodeById.entries) {
+                            if (n.value.primaryJurisdiction
+                                    .trim()
+                                    .toUpperCase() ==
+                                next) {
+                              _centerOnNode(n.key, layout);
+                              break;
+                            }
+                          }
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: activeJurisdiction == entry.key
+                              ? colors.success.withValues(alpha: 0.16)
+                              : colors.surface,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: activeJurisdiction == entry.key
+                                ? colors.success
+                                : colors.border,
+                          ),
+                        ),
+                        child: Text(
+                          '${entry.key} (${entry.value})',
+                          style: TextStyle(
+                            color: activeJurisdiction == entry.key
+                                ? colors.success
+                                : colors.text,
+                            fontSize: 10.5,
+                            fontWeight: activeJurisdiction == entry.key
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (sortedJurisdictions.length > 8)
+                    Text(
+                      '+${sortedJurisdictions.length - 8} more',
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  if (activeJurisdiction != null)
+                    InkWell(
+                      onTap: () => setState(() => _selectedJurisdiction = null),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          'Clear',
+                          style: TextStyle(
+                            color: colors.accent,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           // Interactive graph canvas.
           Expanded(
             child: LayoutBuilder(
@@ -713,6 +856,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
                                         .withValues(alpha: 0.65),
                                     accentColor: colors.accent,
                                     cycleColor: cycleColor,
+                                    cycleEdgeKeys: cycleEdgeKeys,
                                     labelBgColor: colors.surface,
                                     labelBorderColor: colors.border,
                                     labelTextColor: colors.text,
@@ -745,7 +889,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
                                       isSearchMatch:
                                           matchedNodeIds.contains(entry.key),
                                       isDimmedBySearch:
-                                          normalizedSearch.isNotEmpty &&
+                                          hasActiveHighlight &&
                                           !matchedNodeIds.contains(entry.key),
                                     ),
                                   ),
@@ -1152,6 +1296,7 @@ class _OwnershipEdgePainter extends CustomPainter {
     required this.edgeColor,
     required this.accentColor,
     required this.cycleColor,
+    required this.cycleEdgeKeys,
     required this.labelBgColor,
     required this.labelBorderColor,
     required this.labelTextColor,
@@ -1164,6 +1309,7 @@ class _OwnershipEdgePainter extends CustomPainter {
   final Color edgeColor;
   final Color accentColor;
   final Color cycleColor;
+  final Set<String> cycleEdgeKeys;
   final Color labelBgColor;
   final Color labelBorderColor;
   final Color labelTextColor;
@@ -1209,12 +1355,14 @@ class _OwnershipEdgePainter extends CustomPainter {
 
       final srcLayer = layerByNode[edge.sourceEntityId] ?? 0;
       final dstLayer = layerByNode[edge.targetEntityId] ?? 0;
-      final isBackOrSameLayer = srcLayer >= dstLayer;
+      final isTrueCycle = group.any(
+        (e) => cycleEdgeKeys.contains(GraphSvgExporter.edgeKey(e)),
+      );
       final allOfficers = group.every(
         (e) => e.relationshipType == RelationshipType.officerDirector,
       );
 
-      final strokeColor = isBackOrSameLayer
+      final strokeColor = isTrueCycle
           ? cycleColor
           : allOfficers
               ? accentColor.withValues(alpha: 0.7)
@@ -1222,7 +1370,7 @@ class _OwnershipEdgePainter extends CustomPainter {
 
       final paint = Paint()
         ..color = strokeColor
-        ..strokeWidth = isBackOrSameLayer ? 1.8 : 1.4
+        ..strokeWidth = isTrueCycle ? 1.8 : 1.4
         ..style = PaintingStyle.stroke;
 
       late Offset start;
@@ -1302,7 +1450,7 @@ class _OwnershipEdgePainter extends CustomPainter {
           text: TextSpan(
             text: label,
             style: TextStyle(
-              color: isBackOrSameLayer ? cycleColor : labelTextColor,
+              color: isTrueCycle ? cycleColor : labelTextColor,
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
             ),
@@ -1323,7 +1471,7 @@ class _OwnershipEdgePainter extends CustomPainter {
         canvas.drawRRect(
           rrect,
           Paint()
-            ..color = isBackOrSameLayer ? cycleColor : labelBorderColor
+            ..color = isTrueCycle ? cycleColor : labelBorderColor
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.0,
         );

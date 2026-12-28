@@ -6,6 +6,7 @@ import '../connectors/au_asic_connector.dart';
 import '../connectors/connector_registry.dart';
 import '../connectors/gleif_connector.dart';
 import '../connectors/us_sec_edgar_connector.dart';
+import '../connectors/un_sanctions_connector.dart';
 import '../connectors/us_ofac_sdn_connector.dart';
 import '../domain/screening/sanctions_screening_engine.dart';
 import '../domain/export/bods_v04_exporter.dart';
@@ -1424,13 +1425,22 @@ class TransparencyRepository {
   }
 
   /// Screens the focused entity and all connected nodes in its active ownership
-  /// & officer graph against the live US Treasury OFAC SDN list.
+  /// & officer graph against both the live US Treasury OFAC SDN list and the
+  /// live UN Security Council Consolidated Sanctions List.
   Future<SanctionsScreeningResultDto> screenEntitySanctions(
     Session session, {
     required UuidValue entityId,
     required UsOfacSdnConnector ofacConnector,
+    UnSanctionsConnector? unConnector,
   }) async {
-    final index = await ofacConnector.getIndex();
+    final indexesFuture = Future.wait([
+      ofacConnector.getIndex(),
+      if (unConnector != null) unConnector.getIndex(),
+    ]);
+    final indexes = await indexesFuture;
+    final ofacIndex = indexes.first;
+    final unIndex = indexes.length > 1 ? indexes[1] : null;
+
     final graph = await getOwnershipGraph(
       session,
       entityId: entityId,
@@ -1452,13 +1462,13 @@ class TransparencyRepository {
     final matches = <SanctionsMatchDto>[];
     for (final entity in entitiesToScreen.values) {
       if (entity.privacySuppressed) continue;
-      final hits = SanctionsScreeningEngine.screenName(
-        index: index,
+      final hits = SanctionsScreeningEngine.screenNameAcrossIndexes(
+        indexes: indexes,
         queryName: entity.canonicalName,
         entityId: entity.id?.toString(),
         isNaturalPerson: entity.entityKind == EntityKind.naturalPerson,
         allowDistinctiveSingleToken: false,
-        maxMatches: 5,
+        maxMatches: 6,
       );
       for (final h in hits) {
         matches.add(
@@ -1472,43 +1482,61 @@ class TransparencyRepository {
             remarks: h.remarks,
             matchType: h.matchType,
             confidence: h.confidence,
+            sourceList: h.sourceList,
           ),
         );
       }
     }
 
     matches.sort((a, b) => b.confidence.compareTo(a.confidence));
+    final totalEntries = ofacIndex.totalEntries + (unIndex?.totalEntries ?? 0);
+    final combinedSha = unIndex != null && unIndex.totalEntries > 0
+        ? '${ofacIndex.listSha256.substring(0, 12)} · UN:${unIndex.listSha256.substring(0, 12)}'
+        : ofacIndex.listSha256;
+    final sourcesSummary = unIndex != null
+        ? 'US OFAC SDN (${ofacIndex.totalEntries}) + UN Consolidated (${unIndex.totalEntries})'
+        : 'US OFAC SDN (${ofacIndex.totalEntries})';
 
     return SanctionsScreeningResultDto(
       queryLabel: focus?.canonicalName ?? entityId.toString(),
       screenedEntitiesCount: entitiesToScreen.length,
-      totalSdnEntries: index.totalEntries,
-      listSha256: index.listSha256,
-      licenseId: ofacConnector.licenseId,
-      sourceUrl: index.sourceUrl,
+      totalSdnEntries: totalEntries,
+      listSha256: combinedSha,
+      licenseId: unConnector != null
+          ? 'US-PUBLIC-DOMAIN + UN-PUBLIC-DOMAIN'
+          : ofacConnector.licenseId,
+      sourceUrl: ofacIndex.sourceUrl,
       checkedAt: DateTime.now().toUtc(),
       isClear: matches.isEmpty,
       matches: matches,
+      sourcesSummary: sourcesSummary,
     );
   }
 
-  /// Screens any arbitrary company or natural-person name against the live
-  /// US Treasury OFAC SDN list.
+  /// Screens any arbitrary company or natural-person name against both the live
+  /// US Treasury OFAC SDN list and the UN Security Council Consolidated list.
   Future<SanctionsScreeningResultDto> screenAdHocName(
     Session session, {
     required String queryName,
     required UsOfacSdnConnector ofacConnector,
+    UnSanctionsConnector? unConnector,
   }) async {
     final trimmed = queryName.trim();
-    final index = await ofacConnector.getIndex();
+    final indexes = await Future.wait([
+      ofacConnector.getIndex(),
+      if (unConnector != null) unConnector.getIndex(),
+    ]);
+    final ofacIndex = indexes.first;
+    final unIndex = indexes.length > 1 ? indexes[1] : null;
+
     final hits = trimmed.length < 3
         ? const <SanctionsMatchRecord>[]
-        : SanctionsScreeningEngine.screenName(
-            index: index,
+        : SanctionsScreeningEngine.screenNameAcrossIndexes(
+            indexes: indexes,
             queryName: trimmed,
             isNaturalPerson: false,
             allowDistinctiveSingleToken: true,
-            maxMatches: 12,
+            maxMatches: 16,
           );
 
     final matches = hits
@@ -1523,20 +1551,32 @@ class TransparencyRepository {
             remarks: h.remarks,
             matchType: h.matchType,
             confidence: h.confidence,
+            sourceList: h.sourceList,
           ),
         )
         .toList();
 
+    final totalEntries = ofacIndex.totalEntries + (unIndex?.totalEntries ?? 0);
+    final combinedSha = unIndex != null && unIndex.totalEntries > 0
+        ? '${ofacIndex.listSha256.substring(0, 12)} · UN:${unIndex.listSha256.substring(0, 12)}'
+        : ofacIndex.listSha256;
+    final sourcesSummary = unIndex != null
+        ? 'US OFAC SDN (${ofacIndex.totalEntries}) + UN Consolidated (${unIndex.totalEntries})'
+        : 'US OFAC SDN (${ofacIndex.totalEntries})';
+
     return SanctionsScreeningResultDto(
       queryLabel: trimmed,
       screenedEntitiesCount: trimmed.isEmpty ? 0 : 1,
-      totalSdnEntries: index.totalEntries,
-      listSha256: index.listSha256,
-      licenseId: ofacConnector.licenseId,
-      sourceUrl: index.sourceUrl,
+      totalSdnEntries: totalEntries,
+      listSha256: combinedSha,
+      licenseId: unConnector != null
+          ? 'US-PUBLIC-DOMAIN + UN-PUBLIC-DOMAIN'
+          : ofacConnector.licenseId,
+      sourceUrl: ofacIndex.sourceUrl,
       checkedAt: DateTime.now().toUtc(),
       isClear: matches.isEmpty,
       matches: matches,
+      sourcesSummary: sourcesSummary,
     );
   }
 
