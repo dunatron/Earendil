@@ -23,6 +23,8 @@ transparency:
   - listWatchlist:
   - toggleWatchlist:
   - ingestAuAsicCsv:
+  - reconcileCrossRegistryEntity:
+  - expandCorporateTree:
   - findConnectionPaths:
   - exportDossierJson:
   - exportBodsV04Json:

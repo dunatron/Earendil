@@ -1,0 +1,222 @@
+import 'package:earendil/services/graph_svg_exporter.dart';
+import 'package:earendil/widgets/interactive_ownership_graph.dart';
+import 'package:earendil_client/earendil_client.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zylvani_ui/zylvani_ui.dart';
+
+void main() {
+  final focusId = UuidValue.fromString('01950000-0000-7000-8000-000000000101');
+  final ownerId = UuidValue.fromString('01950000-0000-7000-8000-000000000102');
+  final suppressedId = UuidValue.fromString('01950000-0000-7000-8000-000000000103');
+  final assertionId1 = UuidValue.fromString('01950000-0000-7000-8000-000000000191');
+  final assertionId2 = UuidValue.fromString('01950000-0000-7000-8000-000000000192');
+
+  OwnershipGraphDto buildSampleGraph() {
+    final company = CanonicalEntity(
+      id: focusId,
+      canonicalName: 'Alpha & Omega <Holdings> Ltd',
+      primaryJurisdiction: 'US',
+      status: 'Active',
+      entityKind: EntityKind.corporate,
+      privacySuppressed: false,
+      createdAt: DateTime.utc(2026, 12, 28),
+      updatedAt: DateTime.utc(2026, 12, 28),
+    );
+    final owner = CanonicalEntity(
+      id: ownerId,
+      canonicalName: 'Claire Bennett',
+      primaryJurisdiction: 'NZ',
+      status: 'Active',
+      entityKind: EntityKind.naturalPerson,
+      privacySuppressed: false,
+      createdAt: DateTime.utc(2026, 12, 28),
+      updatedAt: DateTime.utc(2026, 12, 28),
+    );
+    final suppressed = CanonicalEntity(
+      id: suppressedId,
+      canonicalName: '[Suppressed]',
+      primaryJurisdiction: 'GB',
+      status: 'Active',
+      entityKind: EntityKind.naturalPerson,
+      privacySuppressed: true,
+      createdAt: DateTime.utc(2026, 12, 28),
+      updatedAt: DateTime.utc(2026, 12, 28),
+    );
+
+    return OwnershipGraphDto(
+      focusEntity: company,
+      nodes: [company, owner, suppressed],
+      identifiers: [
+        EntityIdentifier(
+          entityId: focusId,
+          country: 'US',
+          scheme: IdentifierScheme.usCik,
+          value: '0000320193',
+          status: 'Active',
+          isPrimary: true,
+          sourceAssertionId: assertionId1,
+        ),
+      ],
+      edges: [
+        OwnershipEdge(
+          sourceEntityId: ownerId,
+          targetEntityId: focusId,
+          relationshipType: RelationshipType.shareholding,
+          sharePctMin: 70,
+          sharePctMax: 70,
+          assertionState: AssertionState.verified,
+          sourceAssertionId: assertionId1,
+        ),
+        OwnershipEdge(
+          sourceEntityId: ownerId,
+          targetEntityId: focusId,
+          relationshipType: RelationshipType.officerDirector,
+          assertionState: AssertionState.verified,
+          sourceAssertionId: assertionId1,
+        ),
+        OwnershipEdge(
+          sourceEntityId: focusId,
+          targetEntityId: ownerId,
+          relationshipType: RelationshipType.shareholding,
+          sharePctMin: 10,
+          sharePctMax: 10,
+          assertionState: AssertionState.verified,
+          sourceAssertionId: assertionId2,
+        ),
+      ],
+      stakes: [
+        OwnershipStakeDto(
+          ownerId: ownerId,
+          ownerName: 'Claire Bennett',
+          ownerKind: EntityKind.naturalPerson,
+          effectiveMinPct: 70,
+          effectiveMaxPct: 70,
+          isUbo: true,
+          isConfirmedUbo: true,
+          isTerminalOwner: true,
+          pathCount: 1,
+        ),
+      ],
+      ubos: [
+        OwnershipStakeDto(
+          ownerId: ownerId,
+          ownerName: 'Claire Bennett',
+          ownerKind: EntityKind.naturalPerson,
+          effectiveMinPct: 70,
+          effectiveMaxPct: 70,
+          isUbo: true,
+          isConfirmedUbo: true,
+          isTerminalOwner: true,
+          pathCount: 1,
+        ),
+      ],
+      officers: [
+        OfficerAppointmentDto(
+          officerId: ownerId,
+          officerName: 'Claire Bennett',
+          officerKind: EntityKind.naturalPerson,
+          companyId: focusId,
+          companyName: 'Alpha & Omega <Holdings> Ltd',
+          roleBasis: 'Director',
+        ),
+      ],
+      personCompanies: const [],
+      sharedConnections: const [],
+      detectedCyclesCount: 1,
+      isSandboxData: false,
+      provenanceRegistries: const ['us_sec_edgar', 'gleif'],
+      asOf: DateTime.utc(2026, 12, 28),
+    );
+  }
+
+  test('GraphSvgExporter generates valid SVG with escaped XML, UBO badge, redaction & cycles', () {
+    final graph = buildSampleGraph();
+    final svg = GraphSvgExporter.exportSvg(graph: graph, isDark: true);
+
+    expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'), isTrue);
+    expect(svg.trim().endsWith('</svg>'), isTrue);
+    expect(svg, contains('Alpha &amp; Omega &lt;Holdings&gt;'));
+    expect(svg, contains('UBO 70%'));
+    expect(svg, contains('[Suppressed]'));
+    expect(svg, contains('70% · Director'));
+    expect(svg, contains('stroke-dasharray="5 3"'));
+    expect(svg, contains('Earendil by Zylvani · As of 2026-12-28'));
+  });
+
+  test('GraphSvgExporter.buildDossierMarkdown outputs Multi-Registry Verified & SHA-256 table', () {
+    final graph = buildSampleGraph();
+    final dossier = EntityDossierDto(
+      entity: graph.focusEntity,
+      identifiers: graph.identifiers,
+      assertions: [
+        SourceAssertion(
+          id: assertionId1,
+          sourceRegistry: 'us_sec_edgar',
+          sourceUrl: 'https://data.sec.gov/submissions/CIK0000320193.json',
+          payloadSha256: 'abcdef1234567890abcdef1234567890',
+          rawPayloadJson: '{}',
+          licenseId: 'US-PUBLIC-DOMAIN',
+          observedAt: DateTime.utc(2026, 12, 28),
+          ingestedAt: DateTime.utc(2026, 12, 28),
+        ),
+        SourceAssertion(
+          id: assertionId2,
+          sourceRegistry: 'gleif',
+          sourceUrl: 'https://api.gleif.org/api/v1/lei-records/HWUPKR0MPOU8FGXBT394',
+          payloadSha256: '9876543210fedcba9876543210fedcba',
+          rawPayloadJson: '{}',
+          licenseId: 'CC0-1.0',
+          observedAt: DateTime.utc(2026, 12, 28),
+          ingestedAt: DateTime.utc(2026, 12, 28),
+        ),
+      ],
+      incomingEdges: const [],
+      outgoingEdges: const [],
+      relatedEntities: const [],
+    );
+
+    final md = GraphSvgExporter.buildDossierMarkdown(
+      dossier: dossier,
+      graph: graph,
+    );
+    expect(md, contains('# Alpha & Omega <Holdings> Ltd'));
+    expect(md, contains('Multi-Registry Verified (2 registries)'));
+    expect(md, contains('`0000320193`'));
+    expect(md, contains('abcdef1234567890…'));
+    expect(md, contains('Claire Bennett'));
+  });
+
+  testWidgets('InteractiveOwnershipGraph renders edge filter chips and Export SVG button', (
+    tester,
+  ) async {
+    final graph = buildSampleGraph();
+    final zTheme = ZylvaniThemeData.monoDark();
+    await tester.pumpWidget(
+      ZylvaniTheme(
+        data: zTheme,
+        child: MaterialApp(
+          theme: zTheme.toMaterialTheme(),
+          home: Scaffold(
+            body: InteractiveOwnershipGraph(
+              graph: graph,
+              onSelectNode: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('All (3)'), findsOneWidget);
+    expect(find.text('Ownership (2)'), findsOneWidget);
+    expect(find.text('Officers (1)'), findsOneWidget);
+    expect(find.text('Cycles (1)'), findsOneWidget);
+    expect(find.text('Export SVG'), findsOneWidget);
+
+    await tester.tap(find.text('Officers (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Claire Bennett'), findsOneWidget);
+  });
+}

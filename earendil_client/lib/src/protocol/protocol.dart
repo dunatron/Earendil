@@ -49,6 +49,7 @@ import 'relationship_type.dart' as _iawv9y9m;
 import 'shared_connection_dto.dart' as _iy242emr;
 import 'source_assertion.dart' as _in4dgkw1;
 import 'transparency_stats_dto.dart' as _iveix5um;
+import 'tree_expansion_summary_dto.dart' as _i6704rj1;
 import 'watchlist_entry.dart' as _itrpq4dv;
 import 'watchlist_item_dto.dart' as _ic3vv805;
 export 'access_audit_log.dart';
@@ -76,6 +77,7 @@ export 'relationship_type.dart';
 export 'shared_connection_dto.dart';
 export 'source_assertion.dart';
 export 'transparency_stats_dto.dart';
+export 'tree_expansion_summary_dto.dart';
 export 'watchlist_entry.dart';
 export 'watchlist_item_dto.dart';
 export 'client.dart';
@@ -118,6 +120,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iy242emr.SharedConnectionDto>,
           _isc.getType<_in4dgkw1.SourceAssertion>,
           _isc.getType<_iveix5um.TransparencyStatsDto>,
+          _isc.getType<_i6704rj1.TreeExpansionSummaryDto>,
           _isc.getType<_itrpq4dv.WatchlistEntry>,
           _isc.getType<_ic3vv805.WatchlistItemDto>,
           _isc.getType<_iqkfk4co.AccessAuditLog?>,
@@ -145,6 +148,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iy242emr.SharedConnectionDto?>,
           _isc.getType<_in4dgkw1.SourceAssertion?>,
           _isc.getType<_iveix5um.TransparencyStatsDto?>,
+          _isc.getType<_i6704rj1.TreeExpansionSummaryDto?>,
           _isc.getType<_itrpq4dv.WatchlistEntry?>,
           _isc.getType<_ic3vv805.WatchlistItemDto?>,
           _isc.getType<List<_isc.UuidValue>>,
@@ -194,6 +198,7 @@ class Protocol extends _isc.SerializationManager
           'SharedConnectionDto',
           'SourceAssertion',
           'TransparencyStatsDto',
+          'TreeExpansionSummaryDto',
           'WatchlistEntry',
           'WatchlistItemDto',
         ],
@@ -297,6 +302,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _iveix5um.TransparencyStatsDto) {
       return _iveix5um.TransparencyStatsDto.fromJson(data) as T;
+    }
+    if (t == _i6704rj1.TreeExpansionSummaryDto) {
+      return _i6704rj1.TreeExpansionSummaryDto.fromJson(data) as T;
     }
     if (t == _itrpq4dv.WatchlistEntry) {
       return _itrpq4dv.WatchlistEntry.fromJson(data) as T;
@@ -415,6 +423,12 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_iveix5um.TransparencyStatsDto?>()) {
       return (data != null
               ? _iveix5um.TransparencyStatsDto.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_i6704rj1.TreeExpansionSummaryDto?>()) {
+      return (data != null
+              ? _i6704rj1.TreeExpansionSummaryDto.fromJson(data)
               : null)
           as T;
     }
@@ -557,6 +571,7 @@ class Protocol extends _isc.SerializationManager
       _iy242emr.SharedConnectionDto => 'SharedConnectionDto',
       _in4dgkw1.SourceAssertion => 'SourceAssertion',
       _iveix5um.TransparencyStatsDto => 'TransparencyStatsDto',
+      _i6704rj1.TreeExpansionSummaryDto => 'TreeExpansionSummaryDto',
       _itrpq4dv.WatchlistEntry => 'WatchlistEntry',
       _ic3vv805.WatchlistItemDto => 'WatchlistItemDto',
       _ => null,
@@ -623,6 +638,8 @@ class Protocol extends _isc.SerializationManager
         return 'SourceAssertion';
       case _iveix5um.TransparencyStatsDto():
         return 'TransparencyStatsDto';
+      case _i6704rj1.TreeExpansionSummaryDto():
+        return 'TreeExpansionSummaryDto';
       case _itrpq4dv.WatchlistEntry():
         return 'WatchlistEntry';
       case _ic3vv805.WatchlistItemDto():
@@ -723,6 +740,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'TransparencyStatsDto') {
       return deserialize<_iveix5um.TransparencyStatsDto>(data['data']);
+    }
+    if (dataClassName == 'TreeExpansionSummaryDto') {
+      return deserialize<_i6704rj1.TreeExpansionSummaryDto>(data['data']);
     }
     if (dataClassName == 'WatchlistEntry') {
       return deserialize<_itrpq4dv.WatchlistEntry>(data['data']);

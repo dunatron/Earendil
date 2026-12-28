@@ -15,6 +15,8 @@ import 'dart:async' as _ida;
 import 'dart:io' as _idi;
 import 'package:earendil_server/src/generated/asic_ingest_summary_dto.dart'
     as _ivx4zt69;
+import 'package:earendil_server/src/generated/canonical_entity.dart'
+    as _ilva029p;
 import 'package:earendil_server/src/generated/connection_path_dto.dart'
     as _i2qdnw0g;
 import 'package:earendil_server/src/generated/connector_status_dto.dart'
@@ -36,6 +38,8 @@ import 'package:earendil_server/src/generated/ownership_graph_dto.dart'
     as _izgldipv;
 import 'package:earendil_server/src/generated/transparency_stats_dto.dart'
     as _i431wo4e;
+import 'package:earendil_server/src/generated/tree_expansion_summary_dto.dart'
+    as _ihyys8jd;
 import 'package:earendil_server/src/generated/watchlist_item_dto.dart'
     as _i1fpz4ve;
 import 'package:serverpod/serverpod.dart' as _is;
@@ -978,6 +982,72 @@ class _TransparencyEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_ivx4zt69.AsicIngestSummaryDto>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ilva029p.CanonicalEntity?> reconcileCrossRegistryEntity(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'reconcileCrossRegistryEntity',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'reconcileCrossRegistryEntity',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_ilva029p.CanonicalEntity?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ihyys8jd.TreeExpansionSummaryDto> expandCorporateTree(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+    required int maxDepth,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'expandCorporateTree',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'expandCorporateTree',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'maxDepth': maxDepth,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_ihyys8jd.TreeExpansionSummaryDto>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

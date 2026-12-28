@@ -102,6 +102,12 @@ class TransparencyEndpoint extends Endpoint {
     bool hydrateLive = true,
   }) async {
     if (hydrateLive) {
+      await _repository.reconcileCrossRegistryEntity(
+        session,
+        entityId: entityId,
+        gleif: _connectors.gleif,
+        secEdgar: _connectors.usSecEdgar,
+      );
       await _repository.hydrateGleifRelationships(
         session,
         entityId: entityId,
@@ -124,6 +130,12 @@ class TransparencyEndpoint extends Endpoint {
     bool hydrateLive = true,
   }) async {
     if (hydrateLive) {
+      await _repository.reconcileCrossRegistryEntity(
+        session,
+        entityId: entityId,
+        gleif: _connectors.gleif,
+        secEdgar: _connectors.usSecEdgar,
+      );
       await _repository.hydrateGleifRelationships(
         session,
         entityId: entityId,
@@ -184,6 +196,36 @@ class TransparencyEndpoint extends Endpoint {
       session,
       csvContent: csvContent,
       connector: _connectors.auAsic,
+    );
+  }
+
+  /// Reconciles cross-registry identifiers (e.g., US SEC CIK <-> GLEIF LEI) onto
+  /// the same canonical entity and safely merges any duplicate record.
+  Future<CanonicalEntity?> reconcileCrossRegistryEntity(
+    Session session, {
+    required UuidValue entityId,
+  }) async {
+    return _repository.reconcileCrossRegistryEntity(
+      session,
+      entityId: entityId,
+      gleif: _connectors.gleif,
+      secEdgar: _connectors.usSecEdgar,
+    );
+  }
+
+  /// Performs bounded live multi-hop corporate tree expansion across GLEIF Level 2
+  /// and US SEC EDGAR Exhibit 21 filings, persisting discovered entities & edges.
+  Future<TreeExpansionSummaryDto> expandCorporateTree(
+    Session session, {
+    required UuidValue entityId,
+    int maxDepth = 2,
+  }) async {
+    return _repository.expandCorporateTree(
+      session,
+      entityId: entityId,
+      gleif: _connectors.gleif,
+      secEdgar: _connectors.usSecEdgar,
+      maxDepth: maxDepth,
     );
   }
 
