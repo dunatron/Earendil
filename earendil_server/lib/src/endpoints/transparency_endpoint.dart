@@ -211,6 +211,7 @@ class TransparencyEndpoint extends Endpoint {
       entityId: entityId,
       ofacConnector: _connectors.usOfacSdn,
       unConnector: _connectors.unSanctions,
+      ukOfsiConnector: _connectors.ukOfsiSanctions,
     );
   }
 
@@ -225,6 +226,7 @@ class TransparencyEndpoint extends Endpoint {
       queryName: queryName,
       ofacConnector: _connectors.usOfacSdn,
       unConnector: _connectors.unSanctions,
+      ukOfsiConnector: _connectors.ukOfsiSanctions,
     );
   }
 

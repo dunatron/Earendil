@@ -184,6 +184,8 @@ class PersonCompanyLink {
     required this.effectiveMaxPct,
     required this.isUbo,
     required this.paths,
+    this.roleLabel,
+    this.roleDetail,
   });
 
   final String companyId;
@@ -194,6 +196,8 @@ class PersonCompanyLink {
   final double effectiveMaxPct;
   final bool isUbo;
   final List<List<String>> paths;
+  final String? roleLabel;
+  final String? roleDetail;
 }
 
 class SharedConnection {
@@ -469,6 +473,7 @@ abstract final class OwnershipGraphEngine {
 
     final outgoingOwnership = <String, List<GraphEdge>>{};
     final directCompanies = <String>{};
+    final directRoleBasesByCompany = <String, List<String>>{};
     final incomingAllByCompany = <String, List<GraphEdge>>{};
 
     for (final edge in activeEdges) {
@@ -478,6 +483,10 @@ abstract final class OwnershipGraphEngine {
       } else if (edge.type == GraphRelationshipType.officerDirector &&
           edge.sourceId == personEntityId) {
         directCompanies.add(edge.targetId);
+        final basis = edge.controlBasis?.trim();
+        if (basis != null && basis.isNotEmpty) {
+          (directRoleBasesByCompany[edge.targetId] ??= <String>[]).add(basis);
+        }
       }
     }
 
@@ -528,17 +537,26 @@ abstract final class OwnershipGraphEngine {
       final node = nodes[companyId];
       final minPct = _round2(minAccum[companyId] ?? 0.0);
       final maxPct = _round2(maxAccum[companyId] ?? 0.0);
+      final isDirOrOff = directCompanies.contains(companyId);
+      final roleInfo = _classifyPersonRole(
+        isDirectorOrOfficer: isDirOrOff,
+        roleBases: directRoleBasesByCompany[companyId] ?? const <String>[],
+        effectiveMinPct: minPct,
+        effectiveMaxPct: maxPct,
+      );
       companies.add(
         PersonCompanyLink(
           companyId: companyId,
           companyName: node?.displayName ?? companyId,
           jurisdiction: node?.jurisdiction ?? 'UNKNOWN',
-          isDirectorOrOfficer: directCompanies.contains(companyId),
+          isDirectorOrOfficer: isDirOrOff,
           effectiveMinPct: minPct,
           effectiveMaxPct: maxPct,
           isUbo: maxPct >= uboThresholdPct,
+          roleLabel: roleInfo.label,
+          roleDetail: roleInfo.detail,
           paths: pathsByCompany[companyId] ??
-              (directCompanies.contains(companyId)
+              (isDirOrOff
                   ? [
                       [personEntityId, companyId],
                     ]
@@ -859,6 +877,68 @@ abstract final class OwnershipGraphEngine {
             : 'Director / Officer',
     };
   }
+
+  static ({String label, String? detail}) _classifyPersonRole({
+    required bool isDirectorOrOfficer,
+    required List<String> roleBases,
+    required double effectiveMinPct,
+    required double effectiveMaxPct,
+  }) {
+    if (!isDirectorOrOfficer) {
+      if (effectiveMinPct >= 10.0 && effectiveMaxPct >= 99.9) {
+        return (label: '10%+ Owner', detail: '10%+ Beneficial Owner');
+      }
+      return (label: 'Shareholder', detail: null);
+    }
+
+    if (roleBases.isEmpty) {
+      return (label: 'Director / Officer', detail: null);
+    }
+
+    // Strip trailing source provenance tags like "(SEC Form 4)" or "(UK Companies House)"
+    final cleanedBases = roleBases
+        .map(
+          (b) => b
+              .replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '')
+              .trim(),
+        )
+        .where((b) => b.isNotEmpty)
+        .toList();
+    final combined = cleanedBases.join(' · ');
+    final lower = combined.toLowerCase();
+
+    final mentionsDirector = lower.contains('director');
+    final mentionsOfficerTitle = lower.contains('officer') ||
+        lower.contains('ceo') ||
+        lower.contains('cfo') ||
+        lower.contains('coo') ||
+        lower.contains('svp') ||
+        lower.contains('evp') ||
+        lower.contains('vp') ||
+        lower.contains('vice president') ||
+        lower.contains('president') ||
+        lower.contains('chief') ||
+        lower.contains('counsel') ||
+        lower.contains('secretary') ||
+        lower.contains('treasurer') ||
+        lower.contains('controller') ||
+        lower.contains('&');
+
+    if (mentionsDirector && mentionsOfficerTitle) {
+      return (label: 'Director & Officer', detail: combined);
+    }
+    if (mentionsDirector) {
+      return (
+        label: 'Director',
+        detail: lower == 'director' ? null : combined,
+      );
+    }
+    return (
+      label: 'Officer',
+      detail: lower == 'officer' ? null : combined,
+    );
+  }
+
 
   static double _round2(double value) => (value * 100.0).roundToDouble() / 100.0;
 }

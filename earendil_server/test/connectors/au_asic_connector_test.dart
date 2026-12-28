@@ -35,7 +35,9 @@ void main() {
   group('EarendilConnectorRegistry', () {
     test('reports GLEIF and AU ASIC as configured zero-key connectors', () {
       final registry = EarendilConnectorRegistry();
-      expect(registry.all, hasLength(8));
+      expect(registry.all, hasLength(9));
+      expect(registry.ukOfsiSanctions.isConfigured, isTrue);
+      expect(registry.ukOfsiSanctions.licenseId, 'UK-OGL-3.0');
       expect(registry.unSanctions.isConfigured, isTrue);
     expect(registry.usOfacSdn.isConfigured, isTrue);
     expect(registry.usOfacSdn.licenseId, 'US-PUBLIC-DOMAIN');

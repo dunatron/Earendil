@@ -387,5 +387,76 @@ void main() {
       expect(p2Conn.otherEntityName, '[Suppressed]');
       expect(p2Conn.sharedCompanyIds, ['holdco']);
     });
+
+    test('classifies SEC Form 4 officer vs director roleLabel accurately', () {
+      final nodes = <String, GraphNode>{
+        'p_officer': const GraphNode(
+          id: 'p_officer',
+          name: 'Jennifer Newstead',
+          kind: GraphEntityKind.naturalPerson,
+          jurisdiction: 'US',
+        ),
+        'p_both': const GraphNode(
+          id: 'p_both',
+          name: 'Timothy D. Cook',
+          kind: GraphEntityKind.naturalPerson,
+          jurisdiction: 'US',
+        ),
+        'p_dir': const GraphNode(
+          id: 'p_dir',
+          name: 'Arthur D. Levinson',
+          kind: GraphEntityKind.naturalPerson,
+          jurisdiction: 'US',
+        ),
+        'c_apple': const GraphNode(
+          id: 'c_apple',
+          name: 'Apple Inc.',
+          kind: GraphEntityKind.corporate,
+          jurisdiction: 'US',
+        ),
+      };
+      final edges = <GraphEdge>[
+        const GraphEdge(
+          sourceId: 'p_officer',
+          targetId: 'c_apple',
+          type: GraphRelationshipType.officerDirector,
+          controlBasis: 'SVP, GC and Government Affairs (SEC Form 4)',
+        ),
+        const GraphEdge(
+          sourceId: 'p_both',
+          targetId: 'c_apple',
+          type: GraphRelationshipType.officerDirector,
+          controlBasis: 'Director & Chief Executive Officer (SEC Form 4)',
+        ),
+        const GraphEdge(
+          sourceId: 'p_dir',
+          targetId: 'c_apple',
+          type: GraphRelationshipType.officerDirector,
+          controlBasis: 'Director (SEC Form 4)',
+        ),
+      ];
+
+      final offRes = OwnershipGraphEngine.analyzePersonNetwork(
+        personEntityId: 'p_officer',
+        nodes: nodes,
+        edges: edges,
+      );
+      expect(offRes.companies.single.roleLabel, 'Officer');
+      expect(offRes.companies.single.roleDetail, 'SVP, GC and Government Affairs');
+
+      final bothRes = OwnershipGraphEngine.analyzePersonNetwork(
+        personEntityId: 'p_both',
+        nodes: nodes,
+        edges: edges,
+      );
+      expect(bothRes.companies.single.roleLabel, 'Director & Officer');
+
+      final dirRes = OwnershipGraphEngine.analyzePersonNetwork(
+        personEntityId: 'p_dir',
+        nodes: nodes,
+        edges: edges,
+      );
+      expect(dirRes.companies.single.roleLabel, 'Director');
+    });
   });
 }

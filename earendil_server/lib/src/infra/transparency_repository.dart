@@ -6,7 +6,9 @@ import '../connectors/au_asic_connector.dart';
 import '../connectors/connector_registry.dart';
 import '../connectors/gleif_connector.dart';
 import '../connectors/us_sec_edgar_connector.dart';
+import '../connectors/uk_ofsi_sanctions_connector.dart';
 import '../connectors/un_sanctions_connector.dart';
+import '../domain/search/search_ranker.dart';
 import '../connectors/us_ofac_sdn_connector.dart';
 import '../domain/screening/sanctions_screening_engine.dart';
 import '../domain/export/bods_v04_exporter.dart';
@@ -331,7 +333,7 @@ class TransparencyRepository {
             if (scheme != null) cond = cond & t.scheme.equals(scheme);
             return cond;
           },
-          limit: limit,
+          limit: (limit * 3).clamp(limit, 60),
         );
         for (final m in idMatches) {
           if (matchedIds.add(m.entityId)) {
@@ -361,7 +363,7 @@ class TransparencyRepository {
           return cond;
         },
         orderBy: (t) => t.updatedAt.desc(),
-        limit: limit,
+        limit: (limit * 3).clamp(limit, 60),
       );
       for (final e in nameMatches) {
         if (e.id != null && matchedIds.add(e.id!)) {
@@ -388,8 +390,36 @@ class TransparencyRepository {
       orderedEntities.addAll(recent);
     }
 
-    final capped = orderedEntities.take(limit).toList();
-    return _hydrateSearchDtos(session, capped);
+    final poolLimit = trimmed.isEmpty ? limit : (limit * 3).clamp(limit, 60);
+    final hydrated = await _hydrateSearchDtos(
+      session,
+      orderedEntities.take(poolLimit).toList(),
+    );
+    if (trimmed.isEmpty) {
+      return hydrated.take(limit).toList();
+    }
+    final ranked = SearchRanker.rank<EntitySearchResultDto>(
+      query: trimmed,
+      candidates: [
+        for (final dto in hydrated)
+          SearchCandidate<EntitySearchResultDto>(
+            payload: dto,
+            canonicalName: dto.entity.canonicalName,
+            legalForm: dto.entity.legalForm,
+            status: dto.entity.status,
+            identifierValues: [for (final id in dto.identifiers) id.value],
+            identifierCount: dto.identifiers.length,
+            edgeCount: dto.parentCount + dto.childCount,
+            isSandboxData: dto.isSandbox,
+            distinctRegistryCount: dto.identifiers
+                .map((i) => i.sourceAssertionId)
+                .toSet()
+                .length
+                .clamp(1, 10),
+          ),
+      ],
+    );
+    return ranked.take(limit).toList();
   }
 
   Future<List<EntitySearchResultDto>> _hydrateSearchDtos(
@@ -1126,6 +1156,8 @@ class TransparencyRepository {
             effectiveMinPct: c.effectiveMinPct,
             effectiveMaxPct: c.effectiveMaxPct,
             isUbo: c.isUbo,
+            roleLabel: c.roleLabel,
+            roleDetail: c.roleDetail,
           ),
         );
       }
@@ -1432,14 +1464,18 @@ class TransparencyRepository {
     required UuidValue entityId,
     required UsOfacSdnConnector ofacConnector,
     UnSanctionsConnector? unConnector,
+    UkOfsiSanctionsConnector? ukOfsiConnector,
   }) async {
-    final indexesFuture = Future.wait([
+    final indexes = await Future.wait([
       ofacConnector.getIndex(),
       if (unConnector != null) unConnector.getIndex(),
+      if (ukOfsiConnector != null) ukOfsiConnector.getIndex(),
     ]);
-    final indexes = await indexesFuture;
     final ofacIndex = indexes.first;
-    final unIndex = indexes.length > 1 ? indexes[1] : null;
+    final unIndex = unConnector != null ? indexes[1] : null;
+    final ukIndex = ukOfsiConnector != null
+        ? indexes[unConnector != null ? 2 : 1]
+        : null;
 
     final graph = await getOwnershipGraph(
       session,
@@ -1489,27 +1525,24 @@ class TransparencyRepository {
     }
 
     matches.sort((a, b) => b.confidence.compareTo(a.confidence));
-    final totalEntries = ofacIndex.totalEntries + (unIndex?.totalEntries ?? 0);
-    final combinedSha = unIndex != null && unIndex.totalEntries > 0
-        ? '${ofacIndex.listSha256.substring(0, 12)} · UN:${unIndex.listSha256.substring(0, 12)}'
-        : ofacIndex.listSha256;
-    final sourcesSummary = unIndex != null
-        ? 'US OFAC SDN (${ofacIndex.totalEntries}) + UN Consolidated (${unIndex.totalEntries})'
-        : 'US OFAC SDN (${ofacIndex.totalEntries})';
+    final meta = _summarizeSanctionsIndexes(
+      ofacIndex: ofacIndex,
+      unIndex: unIndex,
+      ukIndex: ukIndex,
+      ofacLicense: ofacConnector.licenseId,
+    );
 
     return SanctionsScreeningResultDto(
       queryLabel: focus?.canonicalName ?? entityId.toString(),
       screenedEntitiesCount: entitiesToScreen.length,
-      totalSdnEntries: totalEntries,
-      listSha256: combinedSha,
-      licenseId: unConnector != null
-          ? 'US-PUBLIC-DOMAIN + UN-PUBLIC-DOMAIN'
-          : ofacConnector.licenseId,
+      totalSdnEntries: meta.totalEntries,
+      listSha256: meta.combinedSha,
+      licenseId: meta.licenseId,
       sourceUrl: ofacIndex.sourceUrl,
       checkedAt: DateTime.now().toUtc(),
       isClear: matches.isEmpty,
       matches: matches,
-      sourcesSummary: sourcesSummary,
+      sourcesSummary: meta.sourcesSummary,
     );
   }
 
@@ -1520,63 +1553,103 @@ class TransparencyRepository {
     required String queryName,
     required UsOfacSdnConnector ofacConnector,
     UnSanctionsConnector? unConnector,
+    UkOfsiSanctionsConnector? ukOfsiConnector,
   }) async {
     final trimmed = queryName.trim();
     final indexes = await Future.wait([
       ofacConnector.getIndex(),
       if (unConnector != null) unConnector.getIndex(),
+      if (ukOfsiConnector != null) ukOfsiConnector.getIndex(),
     ]);
     final ofacIndex = indexes.first;
-    final unIndex = indexes.length > 1 ? indexes[1] : null;
+    final unIndex = unConnector != null ? indexes[1] : null;
+    final ukIndex = ukOfsiConnector != null
+        ? indexes[unConnector != null ? 2 : 1]
+        : null;
 
     final hits = trimmed.length < 3
         ? const <SanctionsMatchRecord>[]
         : SanctionsScreeningEngine.screenNameAcrossIndexes(
             indexes: indexes,
             queryName: trimmed,
-            isNaturalPerson: false,
             allowDistinctiveSingleToken: true,
-            maxMatches: 16,
+            maxMatches: 18,
           );
 
-    final matches = hits
-        .map(
-          (h) => SanctionsMatchDto(
-            matchedEntityId: null,
-            matchedEntityName: h.matchedEntityName,
-            sdnUid: h.sdnUid,
-            sdnName: h.sdnName,
-            sdnType: h.sdnType,
-            program: h.program,
-            remarks: h.remarks,
-            matchType: h.matchType,
-            confidence: h.confidence,
-            sourceList: h.sourceList,
-          ),
-        )
-        .toList();
+    final matches = [
+      for (final h in hits)
+        SanctionsMatchDto(
+          matchedEntityName: h.matchedEntityName,
+          sdnUid: h.sdnUid,
+          sdnName: h.sdnName,
+          sdnType: h.sdnType,
+          program: h.program,
+          remarks: h.remarks,
+          matchType: h.matchType,
+          confidence: h.confidence,
+          sourceList: h.sourceList,
+        ),
+    ];
 
-    final totalEntries = ofacIndex.totalEntries + (unIndex?.totalEntries ?? 0);
-    final combinedSha = unIndex != null && unIndex.totalEntries > 0
-        ? '${ofacIndex.listSha256.substring(0, 12)} · UN:${unIndex.listSha256.substring(0, 12)}'
-        : ofacIndex.listSha256;
-    final sourcesSummary = unIndex != null
-        ? 'US OFAC SDN (${ofacIndex.totalEntries}) + UN Consolidated (${unIndex.totalEntries})'
-        : 'US OFAC SDN (${ofacIndex.totalEntries})';
+    final meta = _summarizeSanctionsIndexes(
+      ofacIndex: ofacIndex,
+      unIndex: unIndex,
+      ukIndex: ukIndex,
+      ofacLicense: ofacConnector.licenseId,
+    );
 
     return SanctionsScreeningResultDto(
       queryLabel: trimmed,
-      screenedEntitiesCount: trimmed.isEmpty ? 0 : 1,
-      totalSdnEntries: totalEntries,
-      listSha256: combinedSha,
-      licenseId: unConnector != null
-          ? 'US-PUBLIC-DOMAIN + UN-PUBLIC-DOMAIN'
-          : ofacConnector.licenseId,
+      screenedEntitiesCount: 1,
+      totalSdnEntries: meta.totalEntries,
+      listSha256: meta.combinedSha,
+      licenseId: meta.licenseId,
       sourceUrl: ofacIndex.sourceUrl,
       checkedAt: DateTime.now().toUtc(),
       isClear: matches.isEmpty,
       matches: matches,
-      sourcesSummary: sourcesSummary,
+      sourcesSummary: meta.sourcesSummary,
+    );
+  }
+
+  static ({
+    int totalEntries,
+    String combinedSha,
+    String sourcesSummary,
+    String licenseId,
+  }) _summarizeSanctionsIndexes({
+    required OfacSdnIndex ofacIndex,
+    required OfacSdnIndex? unIndex,
+    required OfacSdnIndex? ukIndex,
+    required String ofacLicense,
+  }) {
+    final totalEntries = ofacIndex.totalEntries +
+        (unIndex?.totalEntries ?? 0) +
+        (ukIndex?.totalEntries ?? 0);
+
+    final shaParts = <String>[
+      'OFAC:${ofacIndex.listSha256.substring(0, 10)}',
+      if (unIndex != null && unIndex.totalEntries > 0)
+        'UN:${unIndex.listSha256.substring(0, 10)}',
+      if (ukIndex != null && ukIndex.totalEntries > 0)
+        'UK:${ukIndex.listSha256.substring(0, 10)}',
+    ];
+    final summaryParts = <String>[
+      'US OFAC SDN (${ofacIndex.totalEntries})',
+      if (unIndex != null) 'UN Consolidated (${unIndex.totalEntries})',
+      if (ukIndex != null) 'UK OFSI (${ukIndex.totalEntries})',
+    ];
+    final licenseParts = <String>[
+      ofacLicense,
+      if (unIndex != null) 'UN-PUBLIC-DOMAIN',
+      if (ukIndex != null) 'UK-OGL-3.0',
+    ];
+
+    return (
+      totalEntries: totalEntries,
+      combinedSha: shaParts.join(' · '),
+      sourcesSummary: summaryParts.join(' + '),
+      licenseId: licenseParts.join(' + '),
     );
   }
 

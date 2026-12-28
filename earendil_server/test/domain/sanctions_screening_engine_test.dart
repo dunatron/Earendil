@@ -214,5 +214,113 @@ void main() {
       );
       expect(appleClear, isEmpty);
     });
+
+    test('parses UK OFSI / FCDO Sanctions List XML and screens unified 3-list pass', () {
+      const sampleUkXml = '''
+      <?xml version="1.0" encoding="utf-8"?>
+      <Designations>
+        <DateGenerated>23/12/2026</DateGenerated>
+        <Designation>
+          <UniqueID>RUS0123</UniqueID>
+          <OFSIGroupID>15001</OFSIGroupID>
+          <Names>
+            <Name>
+              <Name6>SBERBANK OF RUSSIA</Name6>
+              <NameType>Primary Name</NameType>
+            </Name>
+            <Name>
+              <Name6>PJSC SBERBANK</Name6>
+              <NameType>Alias</NameType>
+            </Name>
+          </Names>
+          <RegimeName>The Russia (Sanctions) (EU Exit) Regulations 2019</RegimeName>
+          <IndividualEntityShip>Entity</IndividualEntityShip>
+          <SanctionsImposed>Asset freeze</SanctionsImposed>
+        </Designation>
+        <Designation>
+          <UniqueID>AFG0001</UniqueID>
+          <OFSIGroupID>12703</OFSIGroupID>
+          <Names>
+            <Name>
+              <Name1>ERIC</Name1>
+              <Name6>BADEGE</Name6>
+              <NameType>Primary Name</NameType>
+            </Name>
+          </Names>
+          <RegimeName>The Democratic Republic of the Congo (Sanctions) (EU Exit) Regulations 2019</RegimeName>
+          <IndividualEntityShip>Individual</IndividualEntityShip>
+          <SanctionsImposed>Asset freeze | Travel ban</SanctionsImposed>
+        </Designation>
+      </Designations>
+      ''';
+
+      final ukIndex = SanctionsScreeningEngine.buildUkOfsiIndex(
+        xmlText: sampleUkXml,
+        listSha256: 'uk-sha-fixture',
+        sourceUrl: 'https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml',
+      );
+      expect(ukIndex.entries, hasLength(3)); // 2 primary + 1 alias
+      expect(ukIndex.sourceList, 'UK OFSI');
+
+      final ukBankHits = SanctionsScreeningEngine.screenName(
+        index: ukIndex,
+        queryName: 'SBERBANK',
+        allowDistinctiveSingleToken: true,
+      );
+      expect(ukBankHits, isNotEmpty);
+      expect(ukBankHits.first.sdnUid, startsWith('UK-RUS0123'));
+      expect(ukBankHits.first.program, 'UK-RUSSIA');
+      expect(ukBankHits.first.sourceList, 'UK OFSI');
+      expect(ukBankHits.first.remarks, contains('OFSI Group ID: 15001'));
+
+      final ukPersonHits = SanctionsScreeningEngine.screenName(
+        index: ukIndex,
+        queryName: 'Eric Badege',
+        isNaturalPerson: true,
+      );
+      expect(ukPersonHits, hasLength(1));
+      expect(ukPersonHits.first.sdnType, 'individual');
+      expect(ukPersonHits.first.sourceList, 'UK OFSI');
+
+      // Unified 3-list screening across OFAC + UN + UK OFSI
+      const sampleUnXml = '''
+      <CONSOLIDATED_LIST>
+        <INDIVIDUALS>
+          <INDIVIDUAL>
+            <DATAID>6907993</DATAID>
+            <FIRST_NAME>ERIC</FIRST_NAME>
+            <SECOND_NAME>BADEGE</SECOND_NAME>
+            <UN_LIST_TYPE>DRC</UN_LIST_TYPE>
+            <REFERENCE_NUMBER>CDi.001</REFERENCE_NUMBER>
+          </INDIVIDUAL>
+        </INDIVIDUALS>
+      </CONSOLIDATED_LIST>
+      ''';
+      final unIndex = SanctionsScreeningEngine.buildUnConsolidatedIndex(
+        xmlText: sampleUnXml,
+        listSha256: 'un-sha-fixture',
+        sourceUrl: 'https://scsanctions.un.org/resources/xml/en/consolidated.xml',
+      );
+
+      final triListSber = SanctionsScreeningEngine.screenNameAcrossIndexes(
+        indexes: [index, unIndex, ukIndex],
+        queryName: 'SBERBANK',
+        allowDistinctiveSingleToken: true,
+        maxMatches: 18,
+      );
+      final sources = triListSber.map((h) => h.sourceList).toSet();
+      expect(sources, containsAll(['US OFAC SDN', 'UK OFSI']));
+
+      final triListPerson = SanctionsScreeningEngine.screenNameAcrossIndexes(
+        indexes: [index, unIndex, ukIndex],
+        queryName: 'Eric Badege',
+        isNaturalPerson: true,
+        maxMatches: 18,
+      );
+      expect(
+        triListPerson.map((h) => h.sourceList).toSet(),
+        containsAll(['UN Consolidated', 'UK OFSI']),
+      );
+    });
   });
 }
