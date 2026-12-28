@@ -61,6 +61,9 @@ class _TransparencyExplorerScreenState
   EntityDossierDto? _dossier;
   OwnershipGraphDto? _graph;
   OwnershipDiffDto? _ownershipDiff;
+  SanctionsScreeningResultDto? _sanctionsResult;
+  bool _isScreeningSanctions = false;
+  String? _sanctionsError;
   UuidValue? _selectedEntityId;
   final List<({UuidValue id, String name, EntityKind kind})> _trail = [];
 
@@ -292,6 +295,9 @@ class _TransparencyExplorerScreenState
           }
         }
       });
+      if (dossier?.entity.id != null) {
+        _screenEntitySanctions(dossier!.entity.id!);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -331,6 +337,47 @@ class _TransparencyExplorerScreenState
       setState(() {
         _isTogglingWatch = false;
         _errorMessage = 'Could not update watchlist: $e';
+      });
+    }
+  }
+
+  Future<void> _updateWatchlistNote(UuidValue entityId, String? note) async {
+    try {
+      await widget.client.transparency.updateWatchlistNote(
+        entityId: entityId,
+        note: note,
+      );
+      final updated = await widget.client.transparency.listWatchlist();
+      if (!mounted) return;
+      setState(() => _watchlist = updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Could not save watchlist note: $e');
+    }
+  }
+
+  Future<void> _screenEntitySanctions(UuidValue entityId) async {
+    setState(() {
+      _isScreeningSanctions = true;
+      _sanctionsError = null;
+      if (_sanctionsResult?.queryLabel != _dossier?.entity.canonicalName) {
+        _sanctionsResult = null;
+      }
+    });
+    try {
+      final result = await widget.client.transparency.screenEntitySanctions(
+        entityId: entityId,
+      );
+      if (!mounted || _selectedEntityId != entityId) return;
+      setState(() {
+        _sanctionsResult = result;
+        _isScreeningSanctions = false;
+      });
+    } catch (e) {
+      if (!mounted || _selectedEntityId != entityId) return;
+      setState(() {
+        _isScreeningSanctions = false;
+        _sanctionsError = 'OFAC SDN check unavailable: $e';
       });
     }
   }
@@ -682,6 +729,7 @@ class _TransparencyExplorerScreenState
                     traceRequestSeq: _traceRequestSeq,
                     onSelectEntity: (id) => _selectEntity(id, hydrateLive: false),
                     onToggleWatch: _toggleWatchlist,
+                    onUpdateWatchlistNote: _updateWatchlistNote,
                     onAsicIngested: () async {
                       final stats = await widget.client.transparency.getStats();
                       if (mounted) setState(() => _stats = stats);
@@ -1394,6 +1442,8 @@ class _TransparencyExplorerScreenState
                 );
               },
             ),
+            const SizedBox(height: 12),
+            _buildSanctionsBanner(colors, dossier.entity.id!),
             if (isPerson) ...[
               const SizedBox(height: 12),
               Container(
@@ -1674,17 +1724,38 @@ class _TransparencyExplorerScreenState
               spacing: 6,
               runSpacing: 6,
               children: [
-                _provenancePill(
-                  colors,
-                  isSandbox: graph.isSandboxData,
-                  sourceRegistry: graph.provenanceRegistries.isNotEmpty
-                      ? graph.provenanceRegistries.first
-                      : null,
-                  licenseId: graph.isSandboxData
-                      ? 'SANDBOX-MOCK'
-                      : graph.provenanceRegistries.contains('us_sec_edgar')
-                          ? 'US-PUBLIC-DOMAIN'
-                          : 'CC0-1.0',
+                Builder(
+                  builder: (_) {
+                    final liveRegs = graph.provenanceRegistries
+                        .where((r) => !r.toLowerCase().contains('mock'))
+                        .toSet();
+                    if (!graph.isSandboxData && liveRegs.length >= 2) {
+                      return _provenancePill(
+                        colors,
+                        isSandbox: false,
+                        overrideText:
+                            'MULTI-REGISTRY · ${liveRegs.length} LIVE SOURCES',
+                      );
+                    }
+                    final primaryReg = graph.provenanceRegistries.isNotEmpty
+                        ? graph.provenanceRegistries.first
+                        : null;
+                    final matchedLicense = graph.isSandboxData
+                        ? 'SANDBOX-MOCK'
+                        : switch (primaryReg) {
+                            'us_sec_edgar' => 'US-PUBLIC-DOMAIN',
+                            'us_ofac_sdn' => 'US-PUBLIC-DOMAIN',
+                            'au_asic' => 'CC-BY-4.0',
+                            'gleif' => 'CC0-1.0',
+                            _ => 'CC0-1.0',
+                          };
+                    return _provenancePill(
+                      colors,
+                      isSandbox: graph.isSandboxData,
+                      sourceRegistry: primaryReg,
+                      licenseId: matchedLicense,
+                    );
+                  },
                 ),
                 _pill(colors, '${graph.nodes.length} nodes'),
                 _pill(colors, '${graph.edges.length} edges'),
@@ -2698,6 +2769,160 @@ class _TransparencyExplorerScreenState
           color: isError ? Colors.redAccent : colors.text,
           fontSize: 12,
         ),
+      ),
+    );
+  }
+
+  Widget _buildSanctionsBanner(
+    ZylvaniSemanticColors colors,
+    UuidValue entityId,
+  ) {
+    final result = _sanctionsResult;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dangerTint =
+        isDark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
+
+    if (_isScreeningSanctions && result == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: BoxDecoration(
+          color: colors.bg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: colors.border),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: colors.accent,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Screening graph entities against live US Treasury OFAC SDN…',
+                style: TextStyle(color: colors.textMuted, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_sanctionsError != null && result == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: BoxDecoration(
+          color: colors.bg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: colors.border),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.shield_outlined, size: 15, color: colors.textMuted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _sanctionsError!,
+                style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+              ),
+            ),
+            InkWell(
+              onTap: () => _screenEntitySanctions(entityId),
+              child: Text(
+                'Retry',
+                style: TextStyle(
+                  color: colors.accent,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (result == null) return const SizedBox.shrink();
+
+    final tint = result.isClear ? colors.success : dangerTint;
+    final shortSha = result.listSha256.length >= 10
+        ? result.listSha256.substring(0, 10)
+        : result.listSha256;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: tint.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                result.isClear
+                    ? Icons.verified_user_rounded
+                    : Icons.warning_amber_rounded,
+                size: 15,
+                color: tint,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  result.isClear
+                      ? 'OFAC SDN: Clear · ${result.screenedEntitiesCount} graph entit${result.screenedEntitiesCount == 1 ? 'y' : 'ies'} screened against ${result.totalSdnEntries} live SDN entries'
+                      : 'OFAC SDN: ${result.matches.length} potential match${result.matches.length == 1 ? '' : 'es'} across ${result.screenedEntitiesCount} graph entities',
+                  style: TextStyle(
+                    color: tint,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: _isScreeningSanctions
+                    ? null
+                    : () => _screenEntitySanctions(entityId),
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(
+                    Icons.refresh_rounded,
+                    size: 14,
+                    color: tint,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            'US Treasury OFAC SDN (${result.licenseId}) · List SHA-256: $shortSha…',
+            style: TextStyle(color: colors.textMuted, fontSize: 11),
+          ),
+          if (result.matches.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final m in result.matches.take(3))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '• ${m.matchedEntityName} → ${m.sdnName} (UID ${m.sdnUid} · ${m.program} · ${(m.confidence * 100).round()}%)',
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }

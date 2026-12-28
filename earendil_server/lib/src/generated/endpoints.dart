@@ -579,6 +579,72 @@ class Endpoints extends _is.EndpointDispatch {
                         note: params['note'],
                       ),
         ),
+        'updateWatchlistNote': _is.MethodConnector(
+          name: 'updateWatchlistNote',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'note': _is.ParameterDescription(
+              name: 'note',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .updateWatchlistNote(
+                        session,
+                        entityId: params['entityId'],
+                        note: params['note'],
+                      ),
+        ),
+        'screenEntitySanctions': _is.MethodConnector(
+          name: 'screenEntitySanctions',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .screenEntitySanctions(
+                        session,
+                        entityId: params['entityId'],
+                      ),
+        ),
+        'screenAdHocName': _is.MethodConnector(
+          name: 'screenAdHocName',
+          params: {
+            'queryName': _is.ParameterDescription(
+              name: 'queryName',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .screenAdHocName(
+                        session,
+                        queryName: params['queryName'],
+                      ),
+        ),
         'ingestAuAsicCsv': _is.MethodConnector(
           name: 'ingestAuAsicCsv',
           params: {

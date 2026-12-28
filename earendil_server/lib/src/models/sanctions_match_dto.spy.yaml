@@ -1,0 +1,11 @@
+class: SanctionsMatchDto
+fields:
+  matchedEntityId: UuidValue?
+  matchedEntityName: String
+  sdnUid: String
+  sdnName: String
+  sdnType: String
+  program: String
+  remarks: String?
+  matchType: String
+  confidence: double

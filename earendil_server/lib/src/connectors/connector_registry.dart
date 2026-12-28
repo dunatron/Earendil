@@ -12,18 +12,21 @@ import 'au_asic_connector.dart';
 import 'env_gated_connectors.dart';
 import 'gleif_connector.dart';
 import 'registry_connector.dart';
+import 'us_ofac_sdn_connector.dart';
 import 'us_sec_edgar_connector.dart';
 
 class EarendilConnectorRegistry {
   EarendilConnectorRegistry({
     GleifConnector? gleif,
     UsSecEdgarConnector? usSecEdgar,
+    UsOfacSdnConnector? usOfacSdn,
     AuAsicConnector? auAsic,
     RegistryConnector? nzMbie,
     RegistryConnector? auAbr,
     RegistryConnector? ukCh,
   })  : gleif = gleif ?? GleifConnector(),
         usSecEdgar = usSecEdgar ?? UsSecEdgarConnector(),
+        usOfacSdn = usOfacSdn ?? UsOfacSdnConnector(),
         auAsic = auAsic ?? const AuAsicConnector(),
         nzMbie = nzMbie ?? _resolveNzMbie(Platform.environment),
         auAbr = auAbr ?? _resolveAuAbr(Platform.environment),
@@ -33,12 +36,14 @@ class EarendilConnectorRegistry {
     Map<String, String>? environment,
     GleifConnector? gleif,
     UsSecEdgarConnector? usSecEdgar,
+    UsOfacSdnConnector? usOfacSdn,
     AuAsicConnector? auAsic,
   }) {
     final env = environment ?? Platform.environment;
     return EarendilConnectorRegistry(
       gleif: gleif ?? GleifConnector(),
       usSecEdgar: usSecEdgar ?? UsSecEdgarConnector(),
+      usOfacSdn: usOfacSdn ?? UsOfacSdnConnector(),
       auAsic: auAsic ?? const AuAsicConnector(),
       nzMbie: _resolveNzMbie(env),
       auAbr: _resolveAuAbr(env),
@@ -48,13 +53,14 @@ class EarendilConnectorRegistry {
 
   final GleifConnector gleif;
   final UsSecEdgarConnector usSecEdgar;
+  final UsOfacSdnConnector usOfacSdn;
   final AuAsicConnector auAsic;
   final RegistryConnector nzMbie;
   final RegistryConnector auAbr;
   final RegistryConnector ukCh;
 
   List<RegistryConnector> get all =>
-      [gleif, usSecEdgar, auAsic, nzMbie, auAbr, ukCh];
+      [gleif, usSecEdgar, usOfacSdn, auAsic, nzMbie, auAbr, ukCh];
 
   /// Connectors backed by swappable env-gated live/sandbox implementations.
   List<RegistryConnector> get swappableConnectors => [nzMbie, auAbr, ukCh];

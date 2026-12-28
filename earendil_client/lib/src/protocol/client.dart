@@ -34,6 +34,8 @@ import 'package:earendil_client/src/protocol/ownership_diff_dto.dart'
     as _iludg53e;
 import 'package:earendil_client/src/protocol/ownership_graph_dto.dart'
     as _im7s8jml;
+import 'package:earendil_client/src/protocol/sanctions_screening_result_dto.dart'
+    as _ir4l0c7t;
 import 'package:earendil_client/src/protocol/transparency_stats_dto.dart'
     as _izquwc6v;
 import 'package:earendil_client/src/protocol/tree_expansion_summary_dto.dart'
@@ -490,6 +492,39 @@ class EndpointTransparency extends _isc.EndpointRef {
       'entityId': entityId,
       'note': note,
     },
+  );
+
+  /// Updates the investigator note on a watched entity in PostgreSQL.
+  _ida.Future<_ikr827ze.WatchlistItemDto?> updateWatchlistNote({
+    required _isc.UuidValue entityId,
+    String? note,
+  }) => caller.callServerEndpoint<_ikr827ze.WatchlistItemDto?>(
+    'transparency',
+    'updateWatchlistNote',
+    {
+      'entityId': entityId,
+      'note': note,
+    },
+  );
+
+  /// Screens an entity and all connected UBOs, officers, and subsidiaries in
+  /// its active ownership graph against the live US Treasury OFAC SDN list.
+  _ida.Future<_ir4l0c7t.SanctionsScreeningResultDto> screenEntitySanctions({
+    required _isc.UuidValue entityId,
+  }) => caller.callServerEndpoint<_ir4l0c7t.SanctionsScreeningResultDto>(
+    'transparency',
+    'screenEntitySanctions',
+    {'entityId': entityId},
+  );
+
+  /// Screens any arbitrary company or natural-person name against the live
+  /// US Treasury OFAC SDN list.
+  _ida.Future<_ir4l0c7t.SanctionsScreeningResultDto> screenAdHocName({
+    required String queryName,
+  }) => caller.callServerEndpoint<_ir4l0c7t.SanctionsScreeningResultDto>(
+    'transparency',
+    'screenAdHocName',
+    {'queryName': queryName},
   );
 
   /// Parses and ingests an AU ASIC bulk CSV snapshot with CC-BY-4.0 SHA-256 provenance.

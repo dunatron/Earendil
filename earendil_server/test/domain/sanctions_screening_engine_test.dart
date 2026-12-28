@@ -1,0 +1,123 @@
+import 'package:test/test.dart';
+
+import 'package:earendil_server/src/domain/screening/sanctions_screening_engine.dart';
+
+void main() {
+  const sampleSdnCsv = '''
+36,"AEROCARIBBEAN AIRLINES",-0- ,"CUBA",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- 
+173,"ANGLO-CARIBBEAN CO., LTD.",-0- ,"CUBA",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- 
+2674,"ABBAS, Abu","individual","SDGT","Director",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,"DOB 10 Dec 1948."
+17018,"PUBLIC JOINT STOCK COMPANY SBERBANK OF RUSSIA",-0- ,"UKRAINE-EO13662] [RUSSIA-EO14024",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,"SWIFT/BIC SABRRUMM; Linked To: SBERBANK."
+18669,"LIMITED LIABILITY COMPANY SBERBANK CAPITAL",-0- ,"UKRAINE-EO13662] [RUSSIA-EO14024",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,"Registration ID 1087746887678 (Russia)."
+26640,"PDVSA CARDON","vessel","VENEZUELA-EO13850",-0- ,-0- ,"Tug",-0- ,-0- ,"Venezuela",-0- ,"Vessel Registration Identification IMO 9432660; Linked To: PETROLEOS DE VENEZUELA, S.A."
+26641,"PETROLEOS DE VENEZUELA, S.A.",-0- ,"VENEZUELA-EO13850",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,"a.k.a. 'PDVSA'."
+99901,"APPLE CREEK TRADING LLC",-0- ,"SDNTK",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- 
+''';
+
+  late OfacSdnIndex index;
+
+  setUp(() {
+    index = SanctionsScreeningEngine.buildIndex(
+      csvContent: sampleSdnCsv,
+      listSha256: 'abc123def456',
+      loadedAt: DateTime.utc(2026, 12, 28),
+      sourceUrl: 'https://www.treasury.gov/ofac/downloads/sdn.csv',
+    );
+  });
+
+  group('SanctionsScreeningEngine CSV parsing', () {
+    test('parses quoted commas, -0- placeholders, and multi-program brackets', () {
+      expect(index.totalEntries, 8);
+
+      final anglo = index.entries.firstWhere((e) => e.uid == '173');
+      expect(anglo.sdnName, 'ANGLO-CARIBBEAN CO., LTD.');
+      expect(anglo.sdnType, 'entity');
+      expect(anglo.program, 'CUBA');
+      expect(anglo.remarks, isNull);
+
+      final sber = index.entries.firstWhere((e) => e.uid == '17018');
+      expect(sber.program, 'UKRAINE-EO13662; RUSSIA-EO14024');
+
+      final abbas = index.entries.firstWhere((e) => e.uid == '2674');
+      expect(abbas.sdnType, 'individual');
+      expect(abbas.program, 'SDGT');
+    });
+  });
+
+  group('SanctionsScreeningEngine high-precision matching', () {
+    test('produces zero false positives for benign corporate & person names', () {
+      for (final benign in const [
+        'Apple Inc.',
+        'Apple Sales New Zealand',
+        'Southern Cross Holdings Limited',
+        'Air New Zealand Limited',
+        'Pacific Bank Group Ltd',
+      ]) {
+        final hits = SanctionsScreeningEngine.screenName(
+          index: index,
+          queryName: benign,
+          isNaturalPerson: false,
+          allowDistinctiveSingleToken: false,
+        );
+        expect(hits, isEmpty, reason: 'Expected 0 hits for $benign');
+      }
+
+      for (final person in const ['Claire Bennett', 'Arthur Vance']) {
+        final hits = SanctionsScreeningEngine.screenName(
+          index: index,
+          queryName: person,
+          isNaturalPerson: true,
+          allowDistinctiveSingleToken: false,
+        );
+        expect(hits, isEmpty, reason: 'Expected 0 hits for $person');
+      }
+    });
+
+    test('matches exact corporate & reversed individual names', () {
+      final exactCorp = SanctionsScreeningEngine.screenName(
+        index: index,
+        queryName: 'Petroleos de Venezuela S.A.',
+        allowDistinctiveSingleToken: false,
+      );
+      expect(exactCorp, isNotEmpty);
+      expect(exactCorp.first.sdnUid, '26641');
+      expect(exactCorp.first.confidence, greaterThanOrEqualTo(0.98));
+
+      final person = SanctionsScreeningEngine.screenName(
+        index: index,
+        queryName: 'Abu Abbas',
+        isNaturalPerson: true,
+        allowDistinctiveSingleToken: false,
+      );
+      expect(person, hasLength(1));
+      expect(person.first.sdnUid, '2674');
+      expect(person.first.sdnType, 'individual');
+    });
+
+    test('matches distinctive single-token ad-hoc queries like SBERBANK and PDVSA', () {
+      final sber = SanctionsScreeningEngine.screenName(
+        index: index,
+        queryName: 'SBERBANK',
+        allowDistinctiveSingleToken: true,
+      );
+      expect(sber.length, greaterThanOrEqualTo(2));
+      expect(sber.map((m) => m.sdnUid), containsAll(['17018', '18669']));
+
+      final pdvsa = SanctionsScreeningEngine.screenName(
+        index: index,
+        queryName: 'PDVSA',
+        allowDistinctiveSingleToken: true,
+      );
+      expect(pdvsa, isNotEmpty);
+      expect(pdvsa.first.sdnUid, '26640');
+
+      // Generic single token like APPLE must still return 0 hits even in ad-hoc mode
+      final apple = SanctionsScreeningEngine.screenName(
+        index: index,
+        queryName: 'APPLE',
+        allowDistinctiveSingleToken: true,
+      );
+      expect(apple, isEmpty);
+    });
+  });
+}

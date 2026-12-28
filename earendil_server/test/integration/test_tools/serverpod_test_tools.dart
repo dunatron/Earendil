@@ -36,6 +36,8 @@ import 'package:earendil_server/src/generated/ownership_diff_dto.dart'
     as _i1vutifm;
 import 'package:earendil_server/src/generated/ownership_graph_dto.dart'
     as _izgldipv;
+import 'package:earendil_server/src/generated/sanctions_screening_result_dto.dart'
+    as _ilwoj09a;
 import 'package:earendil_server/src/generated/transparency_stats_dto.dart'
     as _i431wo4e;
 import 'package:earendil_server/src/generated/tree_expansion_summary_dto.dart'
@@ -951,6 +953,103 @@ class _TransparencyEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<bool>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_i1fpz4ve.WatchlistItemDto?> updateWatchlistNote(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+    String? note,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'updateWatchlistNote',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'updateWatchlistNote',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'note': note,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_i1fpz4ve.WatchlistItemDto?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ilwoj09a.SanctionsScreeningResultDto> screenEntitySanctions(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'screenEntitySanctions',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'screenEntitySanctions',
+          parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_ilwoj09a.SanctionsScreeningResultDto>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ilwoj09a.SanctionsScreeningResultDto> screenAdHocName(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String queryName,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'screenAdHocName',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'screenAdHocName',
+          parameters: _ist.testObjectToJson({'queryName': queryName}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_ilwoj09a.SanctionsScreeningResultDto>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();
