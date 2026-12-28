@@ -26,6 +26,7 @@ abstract class SanctionsScreeningResultDto
     required this.checkedAt,
     required this.isClear,
     required this.matches,
+    this.sourcesSummary,
   });
 
   factory SanctionsScreeningResultDto({
@@ -38,6 +39,7 @@ abstract class SanctionsScreeningResultDto
     required DateTime checkedAt,
     required bool isClear,
     required List<_ifj5fb5b.SanctionsMatchDto> matches,
+    String? sourcesSummary,
   }) = _SanctionsScreeningResultDtoImpl;
 
   factory SanctionsScreeningResultDto.fromJson(
@@ -58,6 +60,7 @@ abstract class SanctionsScreeningResultDto
           .deserialize<List<_ifj5fb5b.SanctionsMatchDto>>(
             jsonSerialization['matches'],
           ),
+      sourcesSummary: jsonSerialization['sourcesSummary'] as String?,
     );
   }
 
@@ -79,6 +82,8 @@ abstract class SanctionsScreeningResultDto
 
   List<_ifj5fb5b.SanctionsMatchDto> matches;
 
+  String? sourcesSummary;
+
   /// Returns a shallow copy of this [SanctionsScreeningResultDto]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -92,6 +97,7 @@ abstract class SanctionsScreeningResultDto
     DateTime? checkedAt,
     bool? isClear,
     List<_ifj5fb5b.SanctionsMatchDto>? matches,
+    String? sourcesSummary,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -106,6 +112,7 @@ abstract class SanctionsScreeningResultDto
       'checkedAt': checkedAt.toJson(),
       'isClear': isClear,
       'matches': matches.toJson(valueToJson: (v) => v.toJson()),
+      if (sourcesSummary != null) 'sourcesSummary': sourcesSummary,
     };
   }
 
@@ -122,6 +129,7 @@ abstract class SanctionsScreeningResultDto
       'checkedAt': checkedAt.toJson(),
       'isClear': isClear,
       'matches': matches.toJson(valueToJson: (v) => v.toJsonForProtocol()),
+      if (sourcesSummary != null) 'sourcesSummary': sourcesSummary,
     };
   }
 
@@ -130,6 +138,8 @@ abstract class SanctionsScreeningResultDto
     return _isc.SerializationManager.encode(this);
   }
 }
+
+class _Undefined {}
 
 class _SanctionsScreeningResultDtoImpl extends SanctionsScreeningResultDto {
   _SanctionsScreeningResultDtoImpl({
@@ -142,6 +152,7 @@ class _SanctionsScreeningResultDtoImpl extends SanctionsScreeningResultDto {
     required DateTime checkedAt,
     required bool isClear,
     required List<_ifj5fb5b.SanctionsMatchDto> matches,
+    String? sourcesSummary,
   }) : super._(
          queryLabel: queryLabel,
          screenedEntitiesCount: screenedEntitiesCount,
@@ -152,6 +163,7 @@ class _SanctionsScreeningResultDtoImpl extends SanctionsScreeningResultDto {
          checkedAt: checkedAt,
          isClear: isClear,
          matches: matches,
+         sourcesSummary: sourcesSummary,
        );
 
   /// Returns a shallow copy of this [SanctionsScreeningResultDto]
@@ -168,6 +180,7 @@ class _SanctionsScreeningResultDtoImpl extends SanctionsScreeningResultDto {
     DateTime? checkedAt,
     bool? isClear,
     List<_ifj5fb5b.SanctionsMatchDto>? matches,
+    Object? sourcesSummary = _Undefined,
   }) {
     return SanctionsScreeningResultDto(
       queryLabel: queryLabel ?? this.queryLabel,
@@ -180,6 +193,9 @@ class _SanctionsScreeningResultDtoImpl extends SanctionsScreeningResultDto {
       checkedAt: checkedAt ?? this.checkedAt,
       isClear: isClear ?? this.isClear,
       matches: matches ?? this.matches.map((e0) => e0.copyWith()).toList(),
+      sourcesSummary: sourcesSummary is String?
+          ? sourcesSummary
+          : this.sourcesSummary,
     );
   }
 }

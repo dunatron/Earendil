@@ -24,6 +24,7 @@ abstract class SanctionsMatchDto
     this.remarks,
     required this.matchType,
     required this.confidence,
+    this.sourceList,
   });
 
   factory SanctionsMatchDto({
@@ -36,6 +37,7 @@ abstract class SanctionsMatchDto
     String? remarks,
     required String matchType,
     required double confidence,
+    String? sourceList,
   }) = _SanctionsMatchDtoImpl;
 
   factory SanctionsMatchDto.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -53,6 +55,7 @@ abstract class SanctionsMatchDto
       remarks: jsonSerialization['remarks'] as String?,
       matchType: jsonSerialization['matchType'] as String,
       confidence: (jsonSerialization['confidence'] as num).toDouble(),
+      sourceList: jsonSerialization['sourceList'] as String?,
     );
   }
 
@@ -74,6 +77,8 @@ abstract class SanctionsMatchDto
 
   double confidence;
 
+  String? sourceList;
+
   /// Returns a shallow copy of this [SanctionsMatchDto]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -87,6 +92,7 @@ abstract class SanctionsMatchDto
     String? remarks,
     String? matchType,
     double? confidence,
+    String? sourceList,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -101,6 +107,7 @@ abstract class SanctionsMatchDto
       if (remarks != null) 'remarks': remarks,
       'matchType': matchType,
       'confidence': confidence,
+      if (sourceList != null) 'sourceList': sourceList,
     };
   }
 
@@ -117,6 +124,7 @@ abstract class SanctionsMatchDto
       if (remarks != null) 'remarks': remarks,
       'matchType': matchType,
       'confidence': confidence,
+      if (sourceList != null) 'sourceList': sourceList,
     };
   }
 
@@ -139,6 +147,7 @@ class _SanctionsMatchDtoImpl extends SanctionsMatchDto {
     String? remarks,
     required String matchType,
     required double confidence,
+    String? sourceList,
   }) : super._(
          matchedEntityId: matchedEntityId,
          matchedEntityName: matchedEntityName,
@@ -149,6 +158,7 @@ class _SanctionsMatchDtoImpl extends SanctionsMatchDto {
          remarks: remarks,
          matchType: matchType,
          confidence: confidence,
+         sourceList: sourceList,
        );
 
   /// Returns a shallow copy of this [SanctionsMatchDto]
@@ -165,6 +175,7 @@ class _SanctionsMatchDtoImpl extends SanctionsMatchDto {
     Object? remarks = _Undefined,
     String? matchType,
     double? confidence,
+    Object? sourceList = _Undefined,
   }) {
     return SanctionsMatchDto(
       matchedEntityId: matchedEntityId is _isc.UndefinedSentinel
@@ -178,6 +189,7 @@ class _SanctionsMatchDtoImpl extends SanctionsMatchDto {
       remarks: remarks is String? ? remarks : this.remarks,
       matchType: matchType ?? this.matchType,
       confidence: confidence ?? this.confidence,
+      sourceList: sourceList is String? ? sourceList : this.sourceList,
     );
   }
 }

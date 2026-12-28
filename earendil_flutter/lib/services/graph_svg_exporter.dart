@@ -57,17 +57,66 @@ class GraphSvgExporter {
       .replaceAll('"', '&quot;')
       .replaceAll("'", '&apos;');
 
-  /// Determines whether [edge] is a back/same-layer cycle edge under [layerByNode].
+  /// Canonical key identifying an [OwnershipEdge] in cycle-detection sets.
+  static String edgeKey(OwnershipEdge edge) =>
+      '${edge.sourceEntityId}->${edge.targetEntityId}|${edge.relationshipType.name}';
+
+  /// Detects all ownership edges that participate in a true directed cycle
+  /// (i.e. `source == target` or `target` can reach `source` along directed
+  /// ownership edges). Transitive / diamond DAG edges (e.g. parent -> child ->
+  /// grandchild alongside ultimate-parent -> grandchild) are never flagged.
+  static Set<String> detectCycleEdgeKeys(List<OwnershipEdge> edges) {
+    final ownershipEdges = edges
+        .where((e) => e.relationshipType != RelationshipType.officerDirector)
+        .toList();
+    final adj = <UuidValue, List<UuidValue>>{};
+    for (final e in ownershipEdges) {
+      (adj[e.sourceEntityId] ??= <UuidValue>[]).add(e.targetEntityId);
+    }
+
+    bool canReach(UuidValue start, UuidValue goal) {
+      if (start == goal) return true;
+      final visited = <UuidValue>{start};
+      final queue = <UuidValue>[start];
+      var head = 0;
+      while (head < queue.length) {
+        final curr = queue[head++];
+        final nexts = adj[curr];
+        if (nexts == null) continue;
+        for (final n in nexts) {
+          if (n == goal) return true;
+          if (visited.add(n)) queue.add(n);
+        }
+      }
+      return false;
+    }
+
+    final cycleKeys = <String>{};
+    for (final e in ownershipEdges) {
+      if (e.sourceEntityId == e.targetEntityId ||
+          canReach(e.targetEntityId, e.sourceEntityId)) {
+        cycleKeys.add(edgeKey(e));
+      }
+    }
+    return cycleKeys;
+  }
+
+  /// Determines whether [edge] participates in a true directed ownership cycle
+  /// (falling back to layer order only when [allEdges] is not supplied).
   static bool isCycleEdge(
     OwnershipEdge edge,
-    Map<UuidValue, int> layerByNode,
-  ) {
+    Map<UuidValue, int> layerByNode, {
+    Set<String>? cycleEdgeKeys,
+  }) {
+    if (cycleEdgeKeys != null) {
+      return cycleEdgeKeys.contains(edgeKey(edge));
+    }
     final srcLayer = layerByNode[edge.sourceEntityId] ?? 0;
     final dstLayer = layerByNode[edge.targetEntityId] ?? 0;
     return srcLayer >= dstLayer;
   }
 
-  /// Filters [edges] according to [filter] and [layerByNode].
+  /// Filters [edges] according to [filter] using exact directed cycle detection.
   static List<OwnershipEdge> filterEdges(
     List<OwnershipEdge> edges,
     GraphEdgeFilter filter,
@@ -81,8 +130,12 @@ class GraphSvgExporter {
       GraphEdgeFilter.officers => edges
           .where((e) => e.relationshipType == RelationshipType.officerDirector)
           .toList(),
-      GraphEdgeFilter.cycles =>
-        edges.where((e) => isCycleEdge(e, layerByNode)).toList(),
+      GraphEdgeFilter.cycles => () {
+          final cycleKeys = detectCycleEdgeKeys(edges);
+          return edges
+              .where((e) => cycleKeys.contains(edgeKey(e)))
+              .toList();
+        }(),
     };
   }
 
@@ -137,6 +190,7 @@ class GraphSvgExporter {
     final rawLayer = computeLayers(graph, allNodeById);
 
     // 2. Filter edges & visible nodes.
+    final cycleEdgeKeys = detectCycleEdgeKeys(graph.edges);
     final visibleEdges = filterEdges(graph.edges, filter, rawLayer);
     final visibleNodeIds = <UuidValue>{};
     if (focusId != null) visibleNodeIds.add(focusId);
@@ -306,7 +360,7 @@ class GraphSvgExporter {
       final dstRect = rects[primary.targetEntityId];
       if (srcRect == null || dstRect == null) continue;
 
-      final isCycle = isCycleEdge(primary, rawLayer);
+      final isCycle = cycleEdgeKeys.contains(edgeKey(primary));
       final hasOwnership = parallel.any(
         (e) => e.relationshipType != RelationshipType.officerDirector,
       );

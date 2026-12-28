@@ -119,5 +119,100 @@ void main() {
       );
       expect(apple, isEmpty);
     });
+
+    test('parses UN Security Council Consolidated XML individuals, entities & aliases', () {
+      const sampleUnXml = '''
+      <?xml version="1.0" encoding="UTF-8"?>
+      <CONSOLIDATED_LIST dateGenerated="2026-12-27T00:00:07Z">
+        <INDIVIDUALS>
+          <INDIVIDUAL>
+            <DATAID>6907993</DATAID>
+            <FIRST_NAME>ERIC</FIRST_NAME>
+            <SECOND_NAME>BADEGE</SECOND_NAME>
+            <UN_LIST_TYPE>DRC</UN_LIST_TYPE>
+            <REFERENCE_NUMBER>CDi.001</REFERENCE_NUMBER>
+            <COMMENTS1>Sanctioned individual under DRC regime.</COMMENTS1>
+            <INDIVIDUAL_ALIAS>
+              <QUALITY>Good</QUALITY>
+              <ALIAS_NAME>ERIC BADEGE M23</ALIAS_NAME>
+            </INDIVIDUAL_ALIAS>
+          </INDIVIDUAL>
+        </INDIVIDUALS>
+        <ENTITIES>
+          <ENTITY>
+            <DATAID>6908024</DATAID>
+            <FIRST_NAME>BUTEMBO AIRLINES (BAL)</FIRST_NAME>
+            <UN_LIST_TYPE>DRC</UN_LIST_TYPE>
+            <REFERENCE_NUMBER>CDe.002</REFERENCE_NUMBER>
+            <COMMENTS1>Privately-owned airline operating out of Butembo.</COMMENTS1>
+            <ENTITY_ALIAS>
+              <QUALITY>Good</QUALITY>
+              <ALIAS_NAME>BAL AVIATION</ALIAS_NAME>
+            </ENTITY_ALIAS>
+          </ENTITY>
+        </ENTITIES>
+      </CONSOLIDATED_LIST>
+      ''';
+
+      final unIndex = SanctionsScreeningEngine.buildUnConsolidatedIndex(
+        xmlText: sampleUnXml,
+        listSha256: 'un-sha-fixture',
+        sourceUrl: 'https://scsanctions.un.org/resources/xml/en/consolidated.xml',
+      );
+      expect(unIndex.entries, hasLength(4)); // 2 primary + 2 aliases
+      expect(unIndex.sourceList, 'UN Consolidated');
+
+      final entityHits = SanctionsScreeningEngine.screenName(
+        index: unIndex,
+        queryName: 'Butembo Airlines',
+        allowDistinctiveSingleToken: true,
+      );
+      expect(entityHits, hasLength(1));
+      expect(entityHits.first.sdnUid, 'UN-CDe.002');
+      expect(entityHits.first.program, 'UN-DRC');
+      expect(entityHits.first.sourceList, 'UN Consolidated');
+
+      final personHits = SanctionsScreeningEngine.screenName(
+        index: unIndex,
+        queryName: 'Eric Badege',
+        isNaturalPerson: true,
+      );
+      expect(personHits, hasLength(1));
+      expect(personHits.first.sdnUid, 'UN-CDi.001');
+      expect(personHits.first.sourceList, 'UN Consolidated');
+
+      // Unified multi-list screening across OFAC + UN
+      const sampleOfacCsv =
+          '15001,"SBERBANK OF RUSSIA","entity","RUSSIA-EO14024","-0-","-0-","-0-","-0-","-0-","-0-","-0-","Major bank.\n';
+      final ofacIndex = OfacSdnIndex(
+        entries: SanctionsScreeningEngine.parseSdnCsv(sampleOfacCsv),
+        listSha256: 'ofac-sha-fixture',
+        loadedAt: DateTime.utc(2026, 12, 28),
+        sourceUrl: 'https://ofac.example/sdn.csv',
+      );
+
+      final sberHits = SanctionsScreeningEngine.screenNameAcrossIndexes(
+        indexes: [ofacIndex, unIndex],
+        queryName: 'SBERBANK',
+        allowDistinctiveSingleToken: true,
+      );
+      expect(sberHits, hasLength(1));
+      expect(sberHits.first.sourceList, 'US OFAC SDN');
+
+      final balHits = SanctionsScreeningEngine.screenNameAcrossIndexes(
+        indexes: [ofacIndex, unIndex],
+        queryName: 'Butembo Airlines',
+        allowDistinctiveSingleToken: true,
+      );
+      expect(balHits, hasLength(1));
+      expect(balHits.first.sourceList, 'UN Consolidated');
+
+      final appleClear = SanctionsScreeningEngine.screenNameAcrossIndexes(
+        indexes: [ofacIndex, unIndex],
+        queryName: 'Apple Inc.',
+        allowDistinctiveSingleToken: false,
+      );
+      expect(appleClear, isEmpty);
+    });
   });
 }

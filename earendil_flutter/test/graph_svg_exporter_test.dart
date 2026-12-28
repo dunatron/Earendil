@@ -212,7 +212,7 @@ void main() {
     expect(find.text('All (3)'), findsOneWidget);
     expect(find.text('Ownership (2)'), findsOneWidget);
     expect(find.text('Officers (1)'), findsOneWidget);
-    expect(find.text('Cycles (1)'), findsOneWidget);
+    expect(find.text('Cycles (2)'), findsOneWidget);
     expect(find.text('Export SVG'), findsOneWidget);
 
     await tester.tap(find.text('Officers (1)'));
@@ -294,6 +294,128 @@ void main() {
       expect(svgWidth, lessThanOrEqualTo(1200));
       expect(svg, contains('Global Parent Corp.'));
       expect(svg, contains('Sub Unit 10 Ltd'));
+    });
+
+    test('detectCycleEdgeKeys ignores transitive DAG diamond edges (0 cycles) and flags true circular ownership', () {
+      final appleId = UuidValue.fromString('00000000-0000-4000-8000-000000000301');
+      final childId = UuidValue.fromString('00000000-0000-4000-8000-000000000302');
+      final grandChildId = UuidValue.fromString('00000000-0000-4000-8000-000000000303');
+      final srcId = UuidValue.fromString('00000000-0000-4000-8000-000000000999');
+
+      // Transitive GLEIF DAG: Apple -> Child -> Grandchild AND Apple -> Grandchild (ultimate parent)
+      final dagEdges = [
+        OwnershipEdge(
+          sourceEntityId: appleId,
+          targetEntityId: childId,
+          relationshipType: RelationshipType.parentConsolidating,
+          assertionState: AssertionState.verified,
+          sourceAssertionId: srcId,
+        ),
+        OwnershipEdge(
+          sourceEntityId: childId,
+          targetEntityId: grandChildId,
+          relationshipType: RelationshipType.parentConsolidating,
+          assertionState: AssertionState.verified,
+          sourceAssertionId: srcId,
+        ),
+        OwnershipEdge(
+          sourceEntityId: appleId,
+          targetEntityId: grandChildId,
+          relationshipType: RelationshipType.ultimateParent,
+          assertionState: AssertionState.verified,
+          sourceAssertionId: srcId,
+        ),
+      ];
+      expect(GraphSvgExporter.detectCycleEdgeKeys(dagEdges), isEmpty);
+
+      // Genuine circular ownership: Child <-> Grandchild
+      final cyclicEdges = [
+        ...dagEdges,
+        OwnershipEdge(
+          sourceEntityId: grandChildId,
+          targetEntityId: childId,
+          relationshipType: RelationshipType.shareholding,
+          assertionState: AssertionState.verified,
+          sourceAssertionId: srcId,
+        ),
+      ];
+      final detected = GraphSvgExporter.detectCycleEdgeKeys(cyclicEdges);
+      expect(detected, hasLength(2));
+      expect(detected, contains(GraphSvgExporter.edgeKey(dagEdges[1])));
+      expect(detected, contains(GraphSvgExporter.edgeKey(cyclicEdges.last)));
+    });
+
+    testWidgets('InteractiveOwnershipGraph renders clickable Jurisdiction Breakdown Strip', (tester) async {
+      final appleId = UuidValue.fromString('00000000-0000-4000-8000-000000000401');
+      final ieSubId = UuidValue.fromString('00000000-0000-4000-8000-000000000402');
+      final srcId = UuidValue.fromString('00000000-0000-4000-8000-000000000999');
+      final apple = CanonicalEntity(
+        id: appleId,
+        canonicalName: 'Apple Inc.',
+        primaryJurisdiction: 'US',
+        status: 'ACTIVE',
+        entityKind: EntityKind.corporate,
+      );
+      final ieSub = CanonicalEntity(
+        id: ieSubId,
+        canonicalName: 'Apple Operations International',
+        primaryJurisdiction: 'IE',
+        status: 'ACTIVE',
+        entityKind: EntityKind.corporate,
+      );
+      final graph = OwnershipGraphDto(
+        focusEntity: apple,
+        asOf: DateTime.utc(2026, 12, 28),
+        personCompanies: const [],
+        sharedConnections: const [],
+        nodes: [apple, ieSub],
+        edges: [
+          OwnershipEdge(
+            sourceEntityId: appleId,
+            targetEntityId: ieSubId,
+            relationshipType: RelationshipType.parentConsolidating,
+            assertionState: AssertionState.verified,
+            sourceAssertionId: srcId,
+          ),
+        ],
+        identifiers: const [],
+        stakes: const [],
+        ubos: const [],
+        officers: const [],
+        detectedCyclesCount: 0,
+        isSandboxData: false,
+        provenanceRegistries: const ['gleif', 'us_sec_edgar'],
+      );
+
+      final zTheme = ZylvaniThemeData.monoDark();
+      await tester.pumpWidget(
+        ZylvaniTheme(
+          data: zTheme,
+          child: MaterialApp(
+            theme: zTheme.toMaterialTheme(),
+          home: Scaffold(
+            body: InteractiveOwnershipGraph(
+              graph: graph,
+              onSelectNode: (_) {},
+            ),
+          ),
+        ),
+      ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Jurisdictions:'), findsOneWidget);
+      expect(find.text('IE (1)'), findsOneWidget);
+      expect(find.text('US (1)'), findsOneWidget);
+      expect(find.text('Cycles (0)'), findsOneWidget);
+
+      await tester.tap(find.text('IE (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear'), findsOneWidget);
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear'), findsNothing);
     });
   });
 }

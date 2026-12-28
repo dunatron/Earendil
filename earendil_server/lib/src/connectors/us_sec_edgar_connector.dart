@@ -69,7 +69,7 @@ class UsSecEdgarConnector implements RegistryConnector {
 
   @override
   String get statusNotes =>
-      'Live zero-key US SEC EDGAR public company filings, CIK/EIN, and Exhibit 21 subsidiary discovery (US Public Domain).';
+      'Live zero-key US SEC EDGAR public company filings, CIK/EIN, Form 4 officers & directors, and Exhibit 21 subsidiaries (US Public Domain).';
 
   @override
   Set<DomainIdentifierScheme> get supportedSchemes => {
@@ -212,6 +212,7 @@ class UsSecEdgarConnector implements RegistryConnector {
     final relationships = <ConnectorRelationshipRecord>[];
     String? ex21DocUrl;
 
+    final subsidiariesBefore = relationships.length;
     if (includeRelationships && parsed.latest10KAccession != null) {
       final ex21 = await _discoverExhibit21Subsidiaries(
         cik10: cik10,
@@ -225,6 +226,19 @@ class UsSecEdgarConnector implements RegistryConnector {
         relationships.addAll(ex21.relationships);
       }
     }
+    final subsidiariesFound = relationships.length - subsidiariesBefore;
+
+    final form4RawOwners = <Map<String, Object?>>[];
+    if (includeRelationships && parsed.recentForm4Filings.isNotEmpty) {
+      final form4 = await _discoverForm4Officers(
+        cik10: cik10,
+        companyRecord: parsed.entity,
+        filings: parsed.recentForm4Filings,
+      );
+      entities.addAll(form4.officers);
+      relationships.addAll(form4.relationships);
+      form4RawOwners.addAll(form4.rawMetadata);
+    }
 
     final summaryPayload = jsonEncode({
       'cik': cik10,
@@ -232,7 +246,9 @@ class UsSecEdgarConnector implements RegistryConnector {
       'latest10KAccession': parsed.latest10KAccession,
       'latest10KFilingDate': parsed.latest10KFilingDate?.toIso8601String(),
       'exhibit21Url': ex21DocUrl,
-      'subsidiariesFound': relationships.length,
+      'subsidiariesFound': subsidiariesFound,
+      'form4OfficersFound': form4RawOwners.length,
+      'form4Owners': form4RawOwners,
     });
 
     return ConnectorFetchResult(
@@ -259,6 +275,8 @@ class UsSecEdgarConnector implements RegistryConnector {
     ConnectorEntityRecord entity,
     String? latest10KAccession,
     DateTime? latest10KFilingDate,
+    List<({String accessionNumber, String primaryDocument, DateTime? filingDate})>
+        recentForm4Filings,
   })? parseSubmissionJson(String body) {
     final Object? decoded;
     try {
@@ -316,6 +334,9 @@ class UsSecEdgarConnector implements RegistryConnector {
 
     String? latest10KAccession;
     DateTime? latest10KFilingDate;
+    final recentForm4Filings =
+        <({String accessionNumber, String primaryDocument, DateTime? filingDate})>[];
+    final seenForm4Acc = <String>{};
     final filings = decoded['filings'];
     if (filings is Map<String, dynamic>) {
       final recent = filings['recent'];
@@ -323,14 +344,34 @@ class UsSecEdgarConnector implements RegistryConnector {
         final forms = recent['form'];
         final accessions = recent['accessionNumber'];
         final dates = recent['filingDate'];
+        final primaryDocs = recent['primaryDocument'];
         if (forms is List && accessions is List) {
           for (var i = 0; i < forms.length && i < accessions.length; i++) {
             final form = forms[i].toString().trim().toUpperCase();
-            if (form == '10-K' || form == '10-K/A') {
-              latest10KAccession = accessions[i].toString().trim();
-              if (dates is List && i < dates.length) {
-                latest10KFilingDate = DateTime.tryParse(dates[i].toString())?.toUtc();
+            final acc = accessions[i].toString().trim();
+            final filingDate = (dates is List && i < dates.length)
+                ? DateTime.tryParse(dates[i].toString())?.toUtc()
+                : null;
+            if (latest10KAccession == null &&
+                (form == '10-K' || form == '10-K/A')) {
+              latest10KAccession = acc;
+              latest10KFilingDate = filingDate;
+            } else if ((form == '4' || form == '4/A') &&
+                recentForm4Filings.length < 10 &&
+                acc.isNotEmpty &&
+                seenForm4Acc.add(acc)) {
+              final rawDoc = (primaryDocs is List && i < primaryDocs.length)
+                  ? primaryDocs[i].toString().trim()
+                  : '';
+              if (rawDoc.isNotEmpty && rawDoc.toLowerCase().endsWith('.xml')) {
+                recentForm4Filings.add((
+                  accessionNumber: acc,
+                  primaryDocument: rawDoc,
+                  filingDate: filingDate,
+                ));
               }
+            }
+            if (latest10KAccession != null && recentForm4Filings.length >= 10) {
               break;
             }
           }
@@ -349,6 +390,7 @@ class UsSecEdgarConnector implements RegistryConnector {
       ),
       latest10KAccession: latest10KAccession,
       latest10KFilingDate: latest10KFilingDate,
+      recentForm4Filings: recentForm4Filings,
     );
   }
 
@@ -578,4 +620,321 @@ class UsSecEdgarConnector implements RegistryConnector {
 
   static String _sha256(String input) =>
       sha256.convert(utf8.encode(input)).toString();
+
+  /// Parses `<reportingOwner>` entries from an SEC EDGAR Form 4
+  /// `ownershipDocument` XML filing into normalized officer/director/10%-owner
+  /// records while preserving the raw filing name for assertion provenance.
+  static List<({
+    String rptOwnerCik,
+    String rawName,
+    String normalizedName,
+    bool isCorporate,
+    bool isDirector,
+    bool isOfficer,
+    bool isTenPercentOwner,
+    String? officerTitle,
+    DateTime? periodOfReport,
+  })> parseForm4Xml(String xml) {
+    if (xml.trim().isEmpty) return const [];
+    final periodRaw = _xmlTag(xml, 'periodOfReport');
+    final periodOfReport =
+        periodRaw != null ? DateTime.tryParse(periodRaw)?.toUtc() : null;
+
+    final ownerRegex = RegExp(
+      r'<reportingOwner\b[^>]*>(.*?)</reportingOwner>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    final results = <({
+      String rptOwnerCik,
+      String rawName,
+      String normalizedName,
+      bool isCorporate,
+      bool isDirector,
+      bool isOfficer,
+      bool isTenPercentOwner,
+      String? officerTitle,
+      DateTime? periodOfReport,
+    })>[];
+
+    for (final m in ownerRegex.allMatches(xml)) {
+      final block = m.group(1) ?? '';
+      final rawCik = _xmlTag(block, 'rptOwnerCik') ?? '';
+      final rawName = _xmlTag(block, 'rptOwnerName') ?? '';
+      if (rawCik.isEmpty || rawName.isEmpty) continue;
+
+      final isDirector = _xmlBool(_xmlTag(block, 'isDirector'));
+      final isOfficer = _xmlBool(_xmlTag(block, 'isOfficer'));
+      final isTenPercentOwner = _xmlBool(_xmlTag(block, 'isTenPercentOwner'));
+      final rawTitle = _xmlTag(block, 'officerTitle');
+      final officerTitle =
+          (rawTitle != null && rawTitle.isNotEmpty) ? rawTitle : null;
+
+      if (!isDirector && !isOfficer && !isTenPercentOwner) continue;
+
+      final looksCorporate = !isDirector &&
+          !isOfficer &&
+          _looksCorporateOwnerName(rawName);
+      final normalizedName = looksCorporate
+          ? rawName.trim()
+          : normalizeSecPersonName(rawName);
+
+      results.add((
+        rptOwnerCik: rawCik.replaceAll(RegExp(r'[^0-9]'), '').padLeft(10, '0'),
+        rawName: rawName.trim(),
+        normalizedName: normalizedName,
+        isCorporate: looksCorporate,
+        isDirector: isDirector,
+        isOfficer: isOfficer,
+        isTenPercentOwner: isTenPercentOwner,
+        officerTitle: officerTitle,
+        periodOfReport: periodOfReport,
+      ));
+    }
+    return results;
+  }
+
+  /// Normalizes SEC EDGAR Form 4 `"LAST FIRST [MIDDLE]"` person names (e.g.
+  /// `"COOK TIMOTHY D"` or `"Newstead Jennifer"`) into clean readable title-case
+  /// names (`"Timothy D. Cook"`, `"Jennifer Newstead"`).
+  static String normalizeSecPersonName(String rawName) {
+    final cleaned = rawName
+        .replaceAll(',', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.isEmpty) return rawName.trim();
+
+    final parts = cleaned.split(' ');
+    if (parts.length == 1) return _titleCaseWord(parts.first);
+
+    // Strip common generational suffixes so they stay at the end.
+    const suffixes = {'JR', 'JR.', 'SR', 'SR.', 'II', 'III', 'IV', 'V'};
+    String? suffix;
+    final core = List<String>.from(parts);
+    if (core.length >= 3 && suffixes.contains(core.last.toUpperCase())) {
+      suffix = core.removeLast();
+    }
+
+    // SEC Form 4 format is "LAST FIRST [MIDDLE...]".
+    final last = _titleCaseWord(core.first);
+    final given = <String>[];
+    for (var i = 1; i < core.length; i++) {
+      final token = core[i];
+      final stripped = token.replaceAll('.', '');
+      if (stripped.length == 1 && RegExp(r'^[A-Za-z]$').hasMatch(stripped)) {
+        given.add('${stripped.toUpperCase()}.');
+      } else {
+        given.add(_titleCaseWord(token));
+      }
+    }
+
+    final formattedSuffix = suffix == null
+        ? null
+        : (const {'II', 'III', 'IV', 'V'}.contains(suffix.toUpperCase())
+            ? suffix.toUpperCase()
+            : _titleCaseWord(suffix));
+
+    return [
+      ...given,
+      last,
+      ?formattedSuffix,
+    ].join(' ');
+  }
+
+  static bool _looksCorporateOwnerName(String raw) {
+    final upper = ' ${raw.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9 ]'), ' ')} ';
+    const markers = [
+      ' INC ',
+      ' CORP ',
+      ' CORPORATION ',
+      ' LLC ',
+      ' LP ',
+      ' LLP ',
+      ' LTD ',
+      ' LIMITED ',
+      ' TRUST ',
+      ' FUND ',
+      ' PARTNERS ',
+      ' HOLDINGS ',
+      ' GROUP ',
+      ' MANAGEMENT ',
+      ' CAPITAL ',
+      ' COMPANY ',
+      ' FOUNDATION ',
+    ];
+    return markers.any(upper.contains);
+  }
+
+  static String _titleCaseWord(String word) {
+    if (word.isEmpty) return word;
+    if (word.contains('-')) {
+      return word.split('-').map(_titleCaseWord).join('-');
+    }
+    if (word.contains("'")) {
+      return word.split("'").map(_titleCaseWord).join("'");
+    }
+    final upper = word.toUpperCase();
+    if (upper.startsWith('MC') && word.length > 2) {
+      return 'Mc${word[2].toUpperCase()}${word.substring(3).toLowerCase()}';
+    }
+    return '${word[0].toUpperCase()}${word.substring(1).toLowerCase()}';
+  }
+
+  static bool _xmlBool(String? value) {
+    if (value == null) return false;
+    final v = value.trim().toLowerCase();
+    return v == '1' || v == 'true' || v == 'yes';
+  }
+
+  static String? _xmlTag(String block, String tag) {
+    final m = RegExp(
+      '<$tag\\b[^>]*>(.*?)</$tag>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(block);
+    if (m == null) return null;
+    final text = _decodeHtmlEntities(m.group(1) ?? '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return text.isEmpty ? null : text;
+  }
+
+  Future<({
+    List<ConnectorEntityRecord> officers,
+    List<ConnectorRelationshipRecord> relationships,
+    List<Map<String, Object?>> rawMetadata,
+  })> _discoverForm4Officers({
+    required String cik10,
+    required ConnectorEntityRecord companyRecord,
+    required List<
+            ({String accessionNumber, String primaryDocument, DateTime? filingDate})>
+        filings,
+  }) async {
+    final cikInt = int.tryParse(cik10);
+    if (cikInt == null) {
+      return (
+        officers: const <ConnectorEntityRecord>[],
+        relationships: const <ConnectorRelationshipRecord>[],
+        rawMetadata: const <Map<String, Object?>>[],
+      );
+    }
+    final companyCik = companyRecord.identifiers.firstWhere(
+      (i) => i.scheme == DomainIdentifierScheme.usCik,
+    );
+
+    final officers = <ConnectorEntityRecord>[];
+    final relationships = <ConnectorRelationshipRecord>[];
+    final rawMetadata = <Map<String, Object?>>[];
+    final seenOwnerCiks = <String>{};
+
+    var fetchedCount = 0;
+    for (final filing in filings) {
+      if (fetchedCount >= 6 || seenOwnerCiks.length >= 6) break;
+      final accNoDash = filing.accessionNumber.replaceAll('-', '');
+      // Strip any XSLT viewer directory prefix (e.g. "xslF345X06/form4.xml").
+      final rawDocName = filing.primaryDocument.contains('/')
+          ? filing.primaryDocument.split('/').last
+          : filing.primaryDocument;
+      if (rawDocName.isEmpty) continue;
+
+      final xmlUrl = '$archivesBase/$cikInt/$accNoDash/$rawDocName';
+      if (fetchedCount > 0) {
+        // Polite SEC EDGAR pacing (< 8 req/sec).
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+      fetchedCount++;
+
+      final res = await _get(Uri.parse(xmlUrl));
+      if (res == null || res.statusCode != 200 || res.body.trim().isEmpty) {
+        continue;
+      }
+
+      final parsedOwners = parseForm4Xml(res.body);
+      for (final owner in parsedOwners) {
+        if (!seenOwnerCiks.add(owner.rptOwnerCik)) continue;
+        final ownerCikId = IdentifierNormalizer.normalize(
+          country: 'US',
+          scheme: DomainIdentifierScheme.usCik,
+          value: owner.rptOwnerCik,
+        );
+        if (!ownerCikId.isValid) continue;
+
+        final roleParts = <String>[
+          if (owner.isDirector) 'Director',
+          if (owner.officerTitle != null)
+            owner.officerTitle!
+          else if (owner.isOfficer)
+            'Executive Officer',
+        ];
+        final roleSummary = roleParts.isNotEmpty
+            ? roleParts.join(' · ')
+            : '10%+ Beneficial Owner';
+
+        officers.add(
+          ConnectorEntityRecord(
+            canonicalName: owner.normalizedName,
+            entityKind: owner.isCorporate
+                ? GraphEntityKind.corporate
+                : GraphEntityKind.naturalPerson,
+            primaryJurisdiction: 'US',
+            status: 'ACTIVE',
+            legalForm: '$roleSummary (SEC Form 4)',
+            identifiers: [ownerCikId],
+          ),
+        );
+
+        final effectiveDate = filing.filingDate ?? owner.periodOfReport;
+        if (owner.isDirector || owner.isOfficer) {
+          relationships.add(
+            ConnectorRelationshipRecord(
+              sourceEntityName: owner.normalizedName,
+              sourceEntityKind: owner.isCorporate
+                  ? GraphEntityKind.corporate
+                  : GraphEntityKind.naturalPerson,
+              sourceIdentifier: ownerCikId,
+              targetIdentifier: companyCik,
+              relationshipType: GraphRelationshipType.officerDirector,
+              controlBasis: '$roleSummary (SEC Form 4)',
+              validFrom: effectiveDate,
+            ),
+          );
+        }
+        if (owner.isTenPercentOwner) {
+          relationships.add(
+            ConnectorRelationshipRecord(
+              sourceEntityName: owner.normalizedName,
+              sourceEntityKind: owner.isCorporate
+                  ? GraphEntityKind.corporate
+                  : GraphEntityKind.naturalPerson,
+              sourceIdentifier: ownerCikId,
+              targetIdentifier: companyCik,
+              relationshipType: GraphRelationshipType.shareholding,
+              sharePctMin: 10.0,
+              sharePctMax: 100.0,
+              controlBasis: '10%+ Beneficial Owner (SEC Form 4)',
+              validFrom: effectiveDate,
+            ),
+          );
+        }
+
+        rawMetadata.add({
+          'rptOwnerCik': owner.rptOwnerCik,
+          'rawName': owner.rawName,
+          'normalizedName': owner.normalizedName,
+          'isDirector': owner.isDirector,
+          'isOfficer': owner.isOfficer,
+          'isTenPercentOwner': owner.isTenPercentOwner,
+          'officerTitle': owner.officerTitle,
+          'filingUrl': xmlUrl,
+          'filingDate': effectiveDate?.toIso8601String(),
+        });
+      }
+    }
+
+    return (
+      officers: officers,
+      relationships: relationships,
+      rawMetadata: rawMetadata,
+    );
+  }
 }

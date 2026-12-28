@@ -165,5 +165,120 @@ void main() {
       );
       expect(jsonDecode(lookupRes.rawPayloadJson)['subsidiariesFound'], equals(3));
     });
+
+    test('parseSubmissionJson extracts recent Form 4 XML filings alongside 10-K', () {
+      const jsonBody = '''
+      {
+        "cik": "0000320193",
+        "name": "Apple Inc.",
+        "tickers": ["AAPL"],
+        "stateOfIncorporation": "CA",
+        "filings": {
+          "recent": {
+            "form": ["4", "10-K", "4/A", "8-K"],
+            "accessionNumber": [
+              "0001140361-26-049485",
+              "0000320193-26-000079",
+              "0001140361-26-048649",
+              "0001140361-26-040000"
+            ],
+            "filingDate": ["2026-12-23", "2026-11-01", "2026-12-17", "2026-10-15"],
+            "primaryDocument": [
+              "xslF345X06/form4.xml",
+              "aapl-20260926.htm",
+              "xslF345X06/form4a.xml",
+              "form8k.htm"
+            ]
+          }
+        }
+      }
+      ''';
+      final parsed = UsSecEdgarConnector.parseSubmissionJson(jsonBody);
+      expect(parsed, isNotNull);
+      expect(parsed!.latest10KAccession, '0000320193-26-000079');
+      expect(parsed.recentForm4Filings, hasLength(2));
+      expect(parsed.recentForm4Filings.first.accessionNumber, '0001140361-26-049485');
+      expect(parsed.recentForm4Filings.first.primaryDocument, 'xslF345X06/form4.xml');
+    });
+
+    test('parseForm4Xml parses officer, director & 10% corporate owner accurately', () {
+      const form4Xml = '''
+      <?xml version="1.0"?>
+      <ownershipDocument>
+        <periodOfReport>2026-12-22</periodOfReport>
+        <reportingOwner>
+          <reportingOwnerId>
+            <rptOwnerCik>0001780525</rptOwnerCik>
+            <rptOwnerName>Newstead Jennifer</rptOwnerName>
+          </reportingOwnerId>
+          <reportingOwnerRelationship>
+            <isDirector>false</isDirector>
+            <isOfficer>true</isOfficer>
+            <isTenPercentOwner>false</isTenPercentOwner>
+            <officerTitle>SVP, GC and Government Affairs</officerTitle>
+          </reportingOwnerRelationship>
+        </reportingOwner>
+        <reportingOwner>
+          <reportingOwnerId>
+            <rptOwnerCik>1214156</rptOwnerCik>
+            <rptOwnerName>COOK TIMOTHY D</rptOwnerName>
+          </reportingOwnerId>
+          <reportingOwnerRelationship>
+            <isDirector>1</isDirector>
+            <isOfficer>1</isOfficer>
+            <isTenPercentOwner>0</isTenPercentOwner>
+            <officerTitle>Chief Executive Officer</officerTitle>
+          </reportingOwnerRelationship>
+        </reportingOwner>
+        <reportingOwner>
+          <reportingOwnerId>
+            <rptOwnerCik>0001067983</rptOwnerCik>
+            <rptOwnerName>BERKSHIRE HATHAWAY INC</rptOwnerName>
+          </reportingOwnerId>
+          <reportingOwnerRelationship>
+            <isDirector>0</isDirector>
+            <isOfficer>0</isOfficer>
+            <isTenPercentOwner>1</isTenPercentOwner>
+          </reportingOwnerRelationship>
+        </reportingOwner>
+      </ownershipDocument>
+      ''';
+
+      final owners = UsSecEdgarConnector.parseForm4Xml(form4Xml);
+      expect(owners, hasLength(3));
+
+      expect(owners[0].rptOwnerCik, '0001780525');
+      expect(owners[0].rawName, 'Newstead Jennifer');
+      expect(owners[0].normalizedName, 'Jennifer Newstead');
+      expect(owners[0].isCorporate, isFalse);
+      expect(owners[0].isOfficer, isTrue);
+      expect(owners[0].isDirector, isFalse);
+      expect(owners[0].officerTitle, 'SVP, GC and Government Affairs');
+
+      expect(owners[1].rptOwnerCik, '0001214156');
+      expect(owners[1].normalizedName, 'Timothy D. Cook');
+      expect(owners[1].isDirector, isTrue);
+      expect(owners[1].isOfficer, isTrue);
+
+      expect(owners[2].rptOwnerCik, '0001067983');
+      expect(owners[2].normalizedName, 'BERKSHIRE HATHAWAY INC');
+      expect(owners[2].isCorporate, isTrue);
+      expect(owners[2].isTenPercentOwner, isTrue);
+    });
+
+    test('normalizeSecPersonName handles suffixes, Mc- names & apostrophes', () {
+      expect(
+        UsSecEdgarConnector.normalizeSecPersonName('COOK TIMOTHY D'),
+        'Timothy D. Cook',
+      );
+      expect(
+        UsSecEdgarConnector.normalizeSecPersonName('MCDONALD MARY K JR.'),
+        'Mary K. McDonald Jr.',
+      );
+      expect(
+        UsSecEdgarConnector.normalizeSecPersonName("O'BRIEN PATRICK"),
+        "Patrick O'Brien",
+      );
+    });
   });
 }

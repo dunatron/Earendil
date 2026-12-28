@@ -750,7 +750,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Screen any company or natural-person name live against the official US Treasury OFAC Specially Designated Nationals (SDN) publication (US Public Domain, SHA-256 verified, 24h in-memory index).',
+          'Screen any company or natural-person name live against both the US Treasury OFAC SDN list and the UN Security Council Consolidated Sanctions List (Public Domain, SHA-256 verified, 24h in-memory indexes).',
           style: TextStyle(color: colors.textMuted, fontSize: 12.5, height: 1.4),
         ),
         const SizedBox(height: 10),
@@ -769,8 +769,9 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
             ),
             for (final sample in const [
               ('Apple Inc. (Clear)', 'Apple Inc.'),
-              ('SBERBANK (SDN)', 'SBERBANK'),
-              ('PDVSA (SDN)', 'PDVSA'),
+              ('SBERBANK (OFAC)', 'SBERBANK'),
+              ('Butembo Airlines (UN)', 'Butembo Airlines'),
+              ('PDVSA (OFAC)', 'PDVSA'),
             ])
               InkWell(
                 onTap: _isScreeningSanctions
@@ -808,7 +809,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                 style: TextStyle(color: colors.text, fontSize: 13),
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Enter company or individual name (e.g. SBERBANK, Apple Inc.)',
+                  hintText: 'Enter company or person name (e.g. SBERBANK, Butembo Airlines, Apple Inc.)',
                   hintStyle: TextStyle(color: colors.textMuted, fontSize: 12.5),
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -857,7 +858,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                       ),
                     const SizedBox(width: 6),
                     Text(
-                      _isScreeningSanctions ? 'Screening…' : 'Screen OFAC SDN',
+                      _isScreeningSanctions ? 'Screening…' : 'Screen OFAC + UN',
                       style: TextStyle(
                         color: (Theme.of(context).brightness == Brightness.dark ? colors.bg : Colors.white),
                         fontSize: 12.5,
@@ -907,8 +908,8 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                     ),
                     Text(
                       result.isClear
-                          ? 'OFAC SDN: Clear for "${result.queryLabel}"'
-                          : 'OFAC SDN: ${result.matches.length} match${result.matches.length == 1 ? '' : 'es'} for "${result.queryLabel}"',
+                          ? 'OFAC + UN Sanctions: Clear for "${result.queryLabel}"'
+                          : 'OFAC + UN Sanctions: ${result.matches.length} match${result.matches.length == 1 ? '' : 'es'} for "${result.queryLabel}"',
                       style: TextStyle(
                         color: result.isClear ? colors.success : dangerTint,
                         fontSize: 13,
@@ -919,7 +920,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Screened against ${result.totalSdnEntries} live US Treasury SDN entries · License: ${result.licenseId} · List SHA-256: ${result.listSha256.substring(0, 14)}…',
+                  '${result.sourcesSummary ?? 'Screened against ${result.totalSdnEntries} live entries'} · ${result.licenseId} · SHA-256: ${result.listSha256.length > 22 ? result.listSha256.substring(0, 22) : result.listSha256}…',
                   style: TextStyle(color: colors.textMuted, fontSize: 11.5),
                 ),
                 if (result.matches.isNotEmpty) ...[
@@ -947,6 +948,29 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                                   color: colors.text,
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: (m.sourceList == 'UN Consolidated'
+                                          ? colors.accent
+                                          : dangerTint)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  m.sourceList ?? 'US OFAC SDN',
+                                  style: TextStyle(
+                                    color: m.sourceList == 'UN Consolidated'
+                                        ? colors.accent
+                                        : dangerTint,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                               Container(
