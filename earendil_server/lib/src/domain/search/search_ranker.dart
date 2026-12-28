@@ -259,10 +259,10 @@ abstract final class SearchRanker {
 
   static Set<String> _extractTickerTokens(String legalFormUpper) {
     final result = <String>{};
-    // Extract tokens inside parentheses, e.g. "(AAPL)" or "(AAPL, AAPL.MX)" or "(NASDAQ: AAPL)"
-    for (final m in RegExp(r'(([^)]+))').allMatches(legalFormUpper)) {
+    // Extract ticker tokens inside parentheses, e.g. "(AAPL · CA · Electronic Computers)" or "(AAPL)"
+    for (final m in RegExp(r'\(([^)]+)\)').allMatches(legalFormUpper)) {
       final inside = m.group(1) ?? '';
-      for (final part in inside.split(RegExp(r'[,;/:s]+'))) {
+      for (final part in inside.split(RegExp(r'[,;/:|·\s]+'))) {
         final clean = part.trim();
         if (clean.isNotEmpty &&
             clean.length <= 6 &&
@@ -279,7 +279,7 @@ abstract final class SearchRanker {
         .toUpperCase()
         .replaceAll(RegExp(r'[^A-Z0-9]+'), ' ')
         .trim()
-        .replaceAll(RegExp(r's+'), ' ');
+        .replaceAll(RegExp(r'\s+'), ' ');
   }
 
   static String _stripLegalSuffixes(String normalized) {

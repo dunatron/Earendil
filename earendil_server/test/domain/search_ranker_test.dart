@@ -9,6 +9,16 @@ void main() {
         query: 'AAPL',
         candidates: const [
           SearchCandidate(
+            payload: 'aapl_lacon',
+            canonicalName: 'AAPL LACON LONDON LIMITED',
+            legalForm: 'SQXV',
+            status: 'ACTIVE',
+            identifierValues: ['549300LACON000000001'],
+            identifierCount: 2,
+            edgeCount: 0,
+            isSandboxData: false,
+          ),
+          SearchCandidate(
             payload: 'direxion',
             canonicalName: 'Direxion Daily AAPL Bull 2X Shares',
             legalForm: 'US ETF',
@@ -31,7 +41,7 @@ void main() {
           SearchCandidate(
             payload: 'apple',
             canonicalName: 'Apple Inc.',
-            legalForm: 'US Public Company (AAPL)',
+            legalForm: 'US Public Company (AAPL · CA · Electronic Computers)',
             status: 'ACTIVE',
             identifierValues: ['HWUPKR0MPOU8FGXBT394', '0000320193', '942404110'],
             identifierCount: 3,
