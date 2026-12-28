@@ -1,0 +1,12 @@
+class: WatchlistItemDto
+fields:
+  id: UuidValue
+  entityId: UuidValue
+  canonicalName: String
+  entityKind: EntityKind
+  primaryJurisdiction: String
+  primaryIdentifier: String?
+  note: String?
+  lastObservedAssertionCount: int
+  currentAssertionCount: int
+  createdAt: DateTime

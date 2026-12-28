@@ -13,11 +13,13 @@ class InteractiveOwnershipGraph extends StatefulWidget {
     required this.graph,
     required this.onSelectNode,
     this.height = 460,
+    this.onExpandFullscreen,
   });
 
   final OwnershipGraphDto graph;
   final ValueChanged<UuidValue> onSelectNode;
   final double height;
+  final VoidCallback? onExpandFullscreen;
 
   @override
   State<InteractiveOwnershipGraph> createState() =>
@@ -34,8 +36,8 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   double _lastViewportHeight = 420.0;
   UuidValue? _fittedForFocusId;
 
-  static const double _nodeWidth = 204;
-  static const double _nodeHeight = 82;
+  static const double _nodeWidth = 224;
+  static const double _nodeHeight = 96;
   static const double _hGap = 28;
   static const double _vGap = 78;
   static const double _padX = 48;
@@ -44,7 +46,9 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   @override
   void didUpdateWidget(covariant InteractiveOwnershipGraph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id) {
+    if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id ||
+        oldWidget.graph.asOf != widget.graph.asOf ||
+        oldWidget.graph.nodes.length != widget.graph.nodes.length) {
       _fittedForFocusId = null;
     }
   }
@@ -419,6 +423,13 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
                     tooltip: 'Reset view',
                     onTap: _resetView,
                   ),
+                  if (widget.onExpandFullscreen != null)
+                    _zoomBtn(
+                      colors,
+                      icon: Icons.open_in_full_rounded,
+                      tooltip: 'Expand fullscreen',
+                      onTap: widget.onExpandFullscreen!,
+                    ),
                 ],
               ),
             ),

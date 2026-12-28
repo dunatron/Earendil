@@ -1,0 +1,11 @@
+class: OwnershipDiffDto
+fields:
+  targetEntityId: UuidValue
+  targetEntityName: String
+  fromDate: DateTime
+  toDate: DateTime
+  addedOwners: List<OwnershipDiffItemDto>
+  removedOwners: List<OwnershipDiffItemDto>
+  changedStakes: List<OwnershipDiffItemDto>
+  addedOfficers: List<OwnershipDiffItemDto>
+  removedOfficers: List<OwnershipDiffItemDto>

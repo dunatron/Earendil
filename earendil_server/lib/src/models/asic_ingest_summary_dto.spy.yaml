@@ -1,0 +1,7 @@
+class: AsicIngestSummaryDto
+fields:
+  ingestedCount: int
+  skippedInvalidCount: int
+  entityIds: List<UuidValue>
+  payloadSha256: String
+  licenseId: String

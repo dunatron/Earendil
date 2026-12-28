@@ -11,6 +11,8 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
+import 'package:earendil_client/src/protocol/asic_ingest_summary_dto.dart'
+    as _i6o4e1yh;
 import 'package:earendil_client/src/protocol/connector_status_dto.dart'
     as _iy9jbq58;
 import 'package:earendil_client/src/protocol/entity_dossier_dto.dart'
@@ -24,10 +26,14 @@ import 'package:earendil_client/src/protocol/identifier_scheme.dart'
     as _ikozvzlz;
 import 'package:earendil_client/src/protocol/normalized_identifier_dto.dart'
     as _i67lszeo;
+import 'package:earendil_client/src/protocol/ownership_diff_dto.dart'
+    as _iludg53e;
 import 'package:earendil_client/src/protocol/ownership_graph_dto.dart'
     as _im7s8jml;
 import 'package:earendil_client/src/protocol/transparency_stats_dto.dart'
     as _izquwc6v;
+import 'package:earendil_client/src/protocol/watchlist_item_dto.dart'
+    as _ikr827ze;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
@@ -442,6 +448,51 @@ class EndpointTransparency extends _isc.EndpointRef {
       'asOf': asOf,
       'hydrateLive': hydrateLive,
     },
+  );
+
+  /// Compares effective ownership stakes and officers between two historical dates.
+  _ida.Future<_iludg53e.OwnershipDiffDto?> getOwnershipDiff({
+    required _isc.UuidValue entityId,
+    required DateTime fromDate,
+    required DateTime toDate,
+  }) => caller.callServerEndpoint<_iludg53e.OwnershipDiffDto?>(
+    'transparency',
+    'getOwnershipDiff',
+    {
+      'entityId': entityId,
+      'fromDate': fromDate,
+      'toDate': toDate,
+    },
+  );
+
+  /// Lists all companies and people currently tracked on the PostgreSQL watchlist.
+  _ida.Future<List<_ikr827ze.WatchlistItemDto>> listWatchlist() =>
+      caller.callServerEndpoint<List<_ikr827ze.WatchlistItemDto>>(
+        'transparency',
+        'listWatchlist',
+        {},
+      );
+
+  /// Adds or removes an entity from the PostgreSQL watchlist.
+  _ida.Future<bool> toggleWatchlist({
+    required _isc.UuidValue entityId,
+    String? note,
+  }) => caller.callServerEndpoint<bool>(
+    'transparency',
+    'toggleWatchlist',
+    {
+      'entityId': entityId,
+      'note': note,
+    },
+  );
+
+  /// Parses and ingests an AU ASIC bulk CSV snapshot with CC-BY-4.0 SHA-256 provenance.
+  _ida.Future<_i6o4e1yh.AsicIngestSummaryDto> ingestAuAsicCsv({
+    required String csvContent,
+  }) => caller.callServerEndpoint<_i6o4e1yh.AsicIngestSummaryDto>(
+    'transparency',
+    'ingestAuAsicCsv',
+    {'csvContent': csvContent},
   );
 
   /// Exports a structured, SHA-256 provenance-verified JSON transparency dossier.

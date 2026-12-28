@@ -13,6 +13,8 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
 import 'dart:io' as _idi;
+import 'package:earendil_server/src/generated/asic_ingest_summary_dto.dart'
+    as _ivx4zt69;
 import 'package:earendil_server/src/generated/connector_status_dto.dart'
     as _i0x4yyc9;
 import 'package:earendil_server/src/generated/entity_dossier_dto.dart'
@@ -26,10 +28,14 @@ import 'package:earendil_server/src/generated/identifier_scheme.dart'
     as _i09pz4kd;
 import 'package:earendil_server/src/generated/normalized_identifier_dto.dart'
     as _inu1ecso;
+import 'package:earendil_server/src/generated/ownership_diff_dto.dart'
+    as _i1vutifm;
 import 'package:earendil_server/src/generated/ownership_graph_dto.dart'
     as _izgldipv;
 import 'package:earendil_server/src/generated/transparency_stats_dto.dart'
     as _i431wo4e;
+import 'package:earendil_server/src/generated/watchlist_item_dto.dart'
+    as _i1fpz4ve;
 import 'package:serverpod/serverpod.dart' as _is;
 import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
     as _iacs;
@@ -837,6 +843,139 @@ class _TransparencyEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_izgldipv.OwnershipGraphDto?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_i1vutifm.OwnershipDiffDto?> getOwnershipDiff(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+    required DateTime fromDate,
+    required DateTime toDate,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'getOwnershipDiff',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'getOwnershipDiff',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'fromDate': fromDate,
+            'toDate': toDate,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_i1vutifm.OwnershipDiffDto?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_i1fpz4ve.WatchlistItemDto>> listWatchlist(
+    _ist.TestSessionBuilder sessionBuilder,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'listWatchlist',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'listWatchlist',
+          parameters: _ist.testObjectToJson({}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<List<_i1fpz4ve.WatchlistItemDto>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<bool> toggleWatchlist(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+    String? note,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'toggleWatchlist',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'toggleWatchlist',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'note': note,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<bool>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ivx4zt69.AsicIngestSummaryDto> ingestAuAsicCsv(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String csvContent,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'ingestAuAsicCsv',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'ingestAuAsicCsv',
+          parameters: _ist.testObjectToJson({'csvContent': csvContent}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_ivx4zt69.AsicIngestSummaryDto>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();
