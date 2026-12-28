@@ -113,17 +113,26 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
     if (_isLoadingPicker) return;
     _isLoadingPicker = true;
     try {
-      final results = await widget.client.transparency.searchEntities(
-        query: '',
-        includeLiveGleif: false,
-        limit: 50,
-      );
+      final fetched = await Future.wait([
+        widget.client.transparency.searchEntities(
+          query: '',
+          includeLiveGleif: false,
+          limit: 50,
+        ),
+        widget.client.transparency.searchEntities(
+          query: '',
+          kind: EntityKind.naturalPerson,
+          includeLiveGleif: false,
+          limit: 50,
+        ),
+      ]);
       if (!mounted) return;
       final map = <UuidValue, CanonicalEntity>{
         for (final r in widget.knownEntities)
           if (r.entity.id != null) r.entity.id!: r.entity,
-        for (final r in results)
-          if (r.entity.id != null) r.entity.id!: r.entity,
+        for (final batch in fetched)
+          for (final r in batch)
+            if (r.entity.id != null) r.entity.id!: r.entity,
       };
       final list = map.values.toList()
         ..sort((a, b) => a.canonicalName.compareTo(b.canonicalName));
@@ -183,8 +192,44 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
       return null;
     }
 
-    final a = findByName(nameA);
-    final b = findByName(nameB);
+    var a = findByName(nameA);
+    var b = findByName(nameB);
+    if (a?.id == null || b?.id == null) {
+      try {
+        final lookups = await Future.wait([
+          if (a?.id == null)
+            widget.client.transparency.searchEntities(
+              query: nameA,
+              includeLiveGleif: false,
+              limit: 5,
+            )
+          else
+            Future.value(const <EntitySearchResultDto>[]),
+          if (b?.id == null)
+            widget.client.transparency.searchEntities(
+              query: nameB,
+              includeLiveGleif: false,
+              limit: 5,
+            )
+          else
+            Future.value(const <EntitySearchResultDto>[]),
+        ]);
+        final merged = <UuidValue, CanonicalEntity>{
+          for (final e in _pickerEntities)
+            if (e.id != null) e.id!: e,
+          for (final batch in lookups)
+            for (final r in batch)
+              if (r.entity.id != null) r.entity.id!: r.entity,
+        };
+        if (mounted) {
+          final sorted = merged.values.toList()
+            ..sort((x, y) => x.canonicalName.compareTo(y.canonicalName));
+          setState(() => _pickerEntities = sorted);
+        }
+        a ??= findByName(nameA);
+        b ??= findByName(nameB);
+      } catch (_) {}
+    }
     if (a?.id == null || b?.id == null) {
       if (mounted) {
         setState(() {

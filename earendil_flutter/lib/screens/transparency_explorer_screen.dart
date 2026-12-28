@@ -342,7 +342,9 @@ class _TransparencyExplorerScreenState
       if (!mounted) return;
       setState(() => _isExportingBods = false);
       if (jsonStr == null) return;
-      await Clipboard.setData(ClipboardData(text: jsonStr));
+      try {
+        await Clipboard.setData(ClipboardData(text: jsonStr));
+      } catch (_) {}
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
