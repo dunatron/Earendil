@@ -458,5 +458,63 @@ void main() {
       );
       expect(dirRes.companies.single.roleLabel, 'Director');
     });
+
+    test('labels shared officer peers as Co-Officer and mixed peers as Co-Director / Officer', () {
+      final nodes = {
+        'co': const GraphNode(
+          id: 'co',
+          name: 'Acme Corp',
+          kind: GraphEntityKind.corporate,
+          jurisdiction: 'US',
+        ),
+        'p1': const GraphNode(
+          id: 'p1',
+          name: 'Alice Counsel',
+          kind: GraphEntityKind.naturalPerson,
+          jurisdiction: 'US',
+        ),
+        'p2': const GraphNode(
+          id: 'p2',
+          name: 'Bob Ops',
+          kind: GraphEntityKind.naturalPerson,
+          jurisdiction: 'US',
+        ),
+        'p3': const GraphNode(
+          id: 'p3',
+          name: 'Carol Board',
+          kind: GraphEntityKind.naturalPerson,
+          jurisdiction: 'US',
+        ),
+      };
+      final edges = [
+        const GraphEdge(
+          sourceId: 'p1',
+          targetId: 'co',
+          type: GraphRelationshipType.officerDirector,
+          controlBasis: 'SVP, General Counsel & Secretary (SEC Form 4)',
+        ),
+        const GraphEdge(
+          sourceId: 'p2',
+          targetId: 'co',
+          type: GraphRelationshipType.officerDirector,
+          controlBasis: 'Chief Operating Officer (SEC Form 4)',
+        ),
+        const GraphEdge(
+          sourceId: 'p3',
+          targetId: 'co',
+          type: GraphRelationshipType.officerDirector,
+          controlBasis: 'Director (SEC Form 4)',
+        ),
+      ];
+
+      final net = OwnershipGraphEngine.analyzePersonNetwork(
+        personEntityId: 'p1',
+        nodes: nodes,
+        edges: edges,
+      );
+      final byId = {for (final sc in net.sharedConnections) sc.otherEntityId: sc};
+      expect(byId['p2']?.connectionLabel, equals('Co-Officer'));
+      expect(byId['p3']?.connectionLabel, equals('Co-Director / Officer'));
+    });
   });
 }

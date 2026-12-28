@@ -44,6 +44,8 @@ import 'package:earendil_server/src/generated/tree_expansion_summary_dto.dart'
     as _ihyys8jd;
 import 'package:earendil_server/src/generated/watchlist_item_dto.dart'
     as _i1fpz4ve;
+import 'package:earendil_server/src/generated/watchlist_screening_result_dto.dart'
+    as _iav5h3lp;
 import 'package:serverpod/serverpod.dart' as _is;
 import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
     as _iacs;
@@ -1019,6 +1021,36 @@ class _TransparencyEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_ilwoj09a.SanctionsScreeningResultDto>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iav5h3lp.WatchlistScreeningResultDto> screenWatchlist(
+    _ist.TestSessionBuilder sessionBuilder,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'screenWatchlist',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'screenWatchlist',
+          parameters: _ist.testObjectToJson({}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iav5h3lp.WatchlistScreeningResultDto>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

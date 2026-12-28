@@ -42,6 +42,8 @@ import 'package:earendil_client/src/protocol/tree_expansion_summary_dto.dart'
     as _iwvoplxt;
 import 'package:earendil_client/src/protocol/watchlist_item_dto.dart'
     as _ikr827ze;
+import 'package:earendil_client/src/protocol/watchlist_screening_result_dto.dart'
+    as _irijkdzz;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
@@ -516,6 +518,15 @@ class EndpointTransparency extends _isc.EndpointRef {
     'screenEntitySanctions',
     {'entityId': entityId},
   );
+
+  /// Batch-screens every entity on the PostgreSQL watchlist against the live
+  /// US OFAC SDN + UN Consolidated + UK OFSI sanctions lists.
+  _ida.Future<_irijkdzz.WatchlistScreeningResultDto> screenWatchlist() =>
+      caller.callServerEndpoint<_irijkdzz.WatchlistScreeningResultDto>(
+        'transparency',
+        'screenWatchlist',
+        {},
+      );
 
   /// Screens any arbitrary company or natural-person name against the live
   /// US Treasury OFAC SDN list.

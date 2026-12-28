@@ -215,6 +215,18 @@ class TransparencyEndpoint extends Endpoint {
     );
   }
 
+
+  /// Batch-screens every entity on the PostgreSQL watchlist against the live
+  /// US OFAC SDN + UN Consolidated + UK OFSI sanctions lists.
+  Future<WatchlistScreeningResultDto> screenWatchlist(Session session) async {
+    return _repository.screenWatchlist(
+      session,
+      ofacConnector: _connectors.usOfacSdn,
+      unConnector: _connectors.unSanctions,
+      ukOfsiConnector: _connectors.ukOfsiSanctions,
+    );
+  }
+
   /// Screens any arbitrary company or natural-person name against the live
   /// US Treasury OFAC SDN list.
   Future<SanctionsScreeningResultDto> screenAdHocName(

@@ -1560,6 +1560,21 @@ class _OwnershipEdgePainter extends CustomPainter {
 
   static String _edgeLabel(OwnershipEdge edge) {
     if (edge.relationshipType == RelationshipType.officerDirector) {
+      final basis = (edge.controlBasis ?? '').toLowerCase();
+      final isDir = basis.contains('director');
+      final isOff = basis.contains('officer') ||
+          basis.contains('svp') ||
+          basis.contains('vp') ||
+          basis.contains('ceo') ||
+          basis.contains('cfo') ||
+          basis.contains('coo') ||
+          basis.contains('counsel') ||
+          basis.contains('chief') ||
+          basis.contains('president') ||
+          basis.contains('secretary') ||
+          basis.contains('treasurer');
+      if (isDir && isOff) return 'Director / Officer';
+      if (isOff && !isDir) return 'Officer';
       return 'Director';
     }
     if (edge.sharePctMin != null && edge.sharePctMax != null) {

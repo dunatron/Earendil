@@ -55,6 +55,8 @@ import 'transparency_stats_dto.dart' as _iveix5um;
 import 'tree_expansion_summary_dto.dart' as _i6704rj1;
 import 'watchlist_entry.dart' as _itrpq4dv;
 import 'watchlist_item_dto.dart' as _ic3vv805;
+import 'watchlist_screening_item_dto.dart' as _i8sgnsxd;
+import 'watchlist_screening_result_dto.dart' as _imznpwnb;
 export 'access_audit_log.dart';
 export 'asic_ingest_summary_dto.dart';
 export 'assertion_state.dart';
@@ -85,6 +87,8 @@ export 'transparency_stats_dto.dart';
 export 'tree_expansion_summary_dto.dart';
 export 'watchlist_entry.dart';
 export 'watchlist_item_dto.dart';
+export 'watchlist_screening_item_dto.dart';
+export 'watchlist_screening_result_dto.dart';
 
 class Protocol extends _is.DatabaseSerializationManager
     implements _is.DatabaseProtocolDeserializationProvider {
@@ -129,6 +133,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i6704rj1.TreeExpansionSummaryDto>,
           _is.getType<_itrpq4dv.WatchlistEntry>,
           _is.getType<_ic3vv805.WatchlistItemDto>,
+          _is.getType<_i8sgnsxd.WatchlistScreeningItemDto>,
+          _is.getType<_imznpwnb.WatchlistScreeningResultDto>,
           _is.getType<_iqkfk4co.AccessAuditLog?>,
           _is.getType<_ig6mbhbe.AsicIngestSummaryDto?>,
           _is.getType<_ie92j4gl.AssertionState?>,
@@ -159,6 +165,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i6704rj1.TreeExpansionSummaryDto?>,
           _is.getType<_itrpq4dv.WatchlistEntry?>,
           _is.getType<_ic3vv805.WatchlistItemDto?>,
+          _is.getType<_i8sgnsxd.WatchlistScreeningItemDto?>,
+          _is.getType<_imznpwnb.WatchlistScreeningResultDto?>,
           _is.getType<List<_is.UuidValue>>,
           _is.getType<List<String>>,
           _is.getType<List<_igwm4gxz.ConnectionHopDto>>,
@@ -172,6 +180,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_irue1m28.PersonCompanyLinkDto>>,
           _is.getType<List<_iy242emr.SharedConnectionDto>>,
           _is.getType<List<_ifj5fb5b.SanctionsMatchDto>>,
+          _is.getType<List<_i8sgnsxd.WatchlistScreeningItemDto>>,
           _is.getType<List<_iqvt3mci.EntitySearchResultDto>>,
           _is.getType<List<_i1fpz4ve.WatchlistItemDto>>,
           _is.getType<List<_i2qdnw0g.ConnectionPathDto>>,
@@ -213,6 +222,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'TreeExpansionSummaryDto',
           'WatchlistEntry',
           'WatchlistItemDto',
+          'WatchlistScreeningItemDto',
+          'WatchlistScreeningResultDto',
         ],
       );
 
@@ -978,6 +989,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ic3vv805.WatchlistItemDto) {
       return _ic3vv805.WatchlistItemDto.fromJson(data) as T;
     }
+    if (t == _i8sgnsxd.WatchlistScreeningItemDto) {
+      return _i8sgnsxd.WatchlistScreeningItemDto.fromJson(data) as T;
+    }
+    if (t == _imznpwnb.WatchlistScreeningResultDto) {
+      return _imznpwnb.WatchlistScreeningResultDto.fromJson(data) as T;
+    }
     if (t == _is.getType<_iqkfk4co.AccessAuditLog?>()) {
       return (data != null ? _iqkfk4co.AccessAuditLog.fromJson(data) : null)
           as T;
@@ -1116,6 +1133,18 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _ic3vv805.WatchlistItemDto.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_i8sgnsxd.WatchlistScreeningItemDto?>()) {
+      return (data != null
+              ? _i8sgnsxd.WatchlistScreeningItemDto.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_imznpwnb.WatchlistScreeningResultDto?>()) {
+      return (data != null
+              ? _imznpwnb.WatchlistScreeningResultDto.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == List<_is.UuidValue>) {
       return (data as List).map((e) => deserialize<_is.UuidValue>(e)).toList()
           as T;
@@ -1189,6 +1218,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_i8sgnsxd.WatchlistScreeningItemDto>) {
+      return (data as List)
+              .map((e) => deserialize<_i8sgnsxd.WatchlistScreeningItemDto>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iqvt3mci.EntitySearchResultDto>) {
       return (data as List)
               .map((e) => deserialize<_iqvt3mci.EntitySearchResultDto>(e))
@@ -1258,6 +1293,8 @@ class Protocol extends _is.DatabaseSerializationManager
       _i6704rj1.TreeExpansionSummaryDto => 'TreeExpansionSummaryDto',
       _itrpq4dv.WatchlistEntry => 'WatchlistEntry',
       _ic3vv805.WatchlistItemDto => 'WatchlistItemDto',
+      _i8sgnsxd.WatchlistScreeningItemDto => 'WatchlistScreeningItemDto',
+      _imznpwnb.WatchlistScreeningResultDto => 'WatchlistScreeningResultDto',
       _ => null,
     };
   }
@@ -1332,6 +1369,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'WatchlistEntry';
       case _ic3vv805.WatchlistItemDto():
         return 'WatchlistItemDto';
+      case _i8sgnsxd.WatchlistScreeningItemDto():
+        return 'WatchlistScreeningItemDto';
+      case _imznpwnb.WatchlistScreeningResultDto():
+        return 'WatchlistScreeningResultDto';
     }
     className = _iais.Protocol().getClassNameForObject(data);
     if (className != null) {
@@ -1447,6 +1488,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'WatchlistItemDto') {
       return deserialize<_ic3vv805.WatchlistItemDto>(data['data']);
+    }
+    if (dataClassName == 'WatchlistScreeningItemDto') {
+      return deserialize<_i8sgnsxd.WatchlistScreeningItemDto>(data['data']);
+    }
+    if (dataClassName == 'WatchlistScreeningResultDto') {
+      return deserialize<_imznpwnb.WatchlistScreeningResultDto>(data['data']);
     }
     if (dataClassName.startsWith('serverpod_auth_idp.')) {
       return _iais.Protocol().deserializeByClassName({

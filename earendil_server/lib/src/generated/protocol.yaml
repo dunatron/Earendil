@@ -24,6 +24,7 @@ transparency:
   - toggleWatchlist:
   - updateWatchlistNote:
   - screenEntitySanctions:
+  - screenWatchlist:
   - screenAdHocName:
   - ingestAuAsicCsv:
   - reconcileCrossRegistryEntity:

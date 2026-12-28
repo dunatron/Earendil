@@ -6,3 +6,4 @@ fields:
   privacySuppressed: bool
   sharedCompanyIds: List<UuidValue>
   sharedCompanyNames: List<String>
+  connectionLabel: String?

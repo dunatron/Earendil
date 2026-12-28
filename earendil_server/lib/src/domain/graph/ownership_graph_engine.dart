@@ -206,12 +206,14 @@ class SharedConnection {
     required this.otherEntityName,
     required this.otherEntityKind,
     required this.sharedCompanyIds,
+    this.connectionLabel,
   });
 
   final String otherEntityId;
   final String otherEntityName;
   final GraphEntityKind otherEntityKind;
   final List<String> sharedCompanyIds;
+  final String? connectionLabel;
 }
 
 class PersonNetworkAnalysis {
@@ -582,12 +584,67 @@ abstract final class OwnershipGraphEngine {
 
     final sharedConnections = sharedByOther.entries.map((entry) {
       final otherNode = nodes[entry.key];
+      final otherKind = otherNode?.kind ?? GraphEntityKind.unknown;
       final sharedList = entry.value.toList()..sort();
+
+      String connectionLabel;
+      if (otherKind != GraphEntityKind.naturalPerson) {
+        connectionLabel = 'Corporate Co-Owner';
+      } else {
+        final focusBases = <String>[];
+        final otherBases = <String>[];
+        var focusHasOfficerEdge = false;
+        var otherHasOfficerEdge = false;
+        for (final cid in sharedList) {
+          for (final e in incomingAllByCompany[cid] ?? const <GraphEdge>[]) {
+            if (e.type == GraphRelationshipType.officerDirector) {
+              if (e.sourceId == personEntityId) {
+                focusHasOfficerEdge = true;
+                if (e.controlBasis != null && e.controlBasis!.trim().isNotEmpty) {
+                  focusBases.add(e.controlBasis!.trim());
+                }
+              } else if (e.sourceId == entry.key) {
+                otherHasOfficerEdge = true;
+                if (e.controlBasis != null && e.controlBasis!.trim().isNotEmpty) {
+                  otherBases.add(e.controlBasis!.trim());
+                }
+              }
+            }
+          }
+        }
+        if (focusHasOfficerEdge && otherHasOfficerEdge) {
+          final fRole = _classifyPersonRole(
+            isDirectorOrOfficer: true,
+            roleBases: focusBases,
+            effectiveMinPct: 0,
+            effectiveMaxPct: 0,
+          ).label;
+          final oRole = _classifyPersonRole(
+            isDirectorOrOfficer: true,
+            roleBases: otherBases,
+            effectiveMinPct: 0,
+            effectiveMaxPct: 0,
+          ).label;
+          if (fRole == 'Officer' && oRole == 'Officer') {
+            connectionLabel = 'Co-Officer';
+          } else if (fRole == 'Director' && oRole == 'Director') {
+            connectionLabel = 'Co-Director';
+          } else {
+            connectionLabel = 'Co-Director / Officer';
+          }
+        } else if (focusHasOfficerEdge || otherHasOfficerEdge) {
+          connectionLabel = 'Co-Director / Officer';
+        } else {
+          connectionLabel = 'Co-Owner';
+        }
+      }
+
       return SharedConnection(
         otherEntityId: entry.key,
         otherEntityName: otherNode?.displayName ?? entry.key,
-        otherEntityKind: otherNode?.kind ?? GraphEntityKind.unknown,
+        otherEntityKind: otherKind,
         sharedCompanyIds: sharedList,
+        connectionLabel: connectionLabel,
       );
     }).toList()
       ..sort((a, b) => b.sharedCompanyIds.length.compareTo(a.sharedCompanyIds.length));

@@ -52,6 +52,11 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
   final TextEditingController _noteController = TextEditingController();
   bool _isSavingNote = false;
 
+  // Batch Watchlist 3-list sanctions screening state
+  WatchlistScreeningResultDto? _watchlistScreening;
+  bool _isScreeningWatchlist = false;
+  String? _watchlistScreeningError;
+
   // Live OFAC SDN Sanctions Check state
   final TextEditingController _sanctionsController = TextEditingController();
   SanctionsScreeningResultDto? _sanctionsResult;
@@ -487,6 +492,28 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
     );
   }
 
+  Future<void> _screenAllWatchlist() async {
+    if (_isScreeningWatchlist) return;
+    setState(() {
+      _isScreeningWatchlist = true;
+      _watchlistScreeningError = null;
+    });
+    try {
+      final res = await widget.client.transparency.screenWatchlist();
+      if (!mounted) return;
+      setState(() {
+        _watchlistScreening = res;
+        _isScreeningWatchlist = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _watchlistScreeningError = 'Watchlist screening failed: $e';
+        _isScreeningWatchlist = false;
+      });
+    }
+  }
+
   Widget _buildWatchlistTab(ZylvaniSemanticColors colors) {
     if (widget.watchlist.isEmpty) {
       return Container(
@@ -503,11 +530,137 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
       );
     }
 
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+    final screeningByEntity = <UuidValue, WatchlistScreeningItemDto>{
+      if (_watchlistScreening != null)
+        for (final s in _watchlistScreening!.items) s.entityId: s,
+    };
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final clearColor = isDark ? const Color(0xFF34D399) : const Color(0xFF047857);
+    final alertColor = isDark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final item in widget.watchlist)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${widget.watchlist.length} watched entit${widget.watchlist.length == 1 ? 'y' : 'ies'} · PostgreSQL synced',
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            InkWell(
+              onTap: _isScreeningWatchlist ? null : _screenAllWatchlist,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                decoration: BoxDecoration(
+                  color: colors.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: colors.accent.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_isScreeningWatchlist)
+                      SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: colors.accent,
+                        ),
+                      )
+                    else
+                      Icon(
+                        Icons.verified_user_outlined,
+                        size: 14,
+                        color: colors.accent,
+                      ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _isScreeningWatchlist
+                          ? 'Screening Watchlist…'
+                          : 'Screen All Watched',
+                      style: TextStyle(
+                        color: colors.accent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_watchlistScreeningError != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _watchlistScreeningError!,
+            style: TextStyle(color: alertColor, fontSize: 12),
+          ),
+        ],
+        if (_watchlistScreening != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: (_watchlistScreening!.flaggedCount == 0
+                      ? clearColor
+                      : alertColor)
+                  .withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: (_watchlistScreening!.flaggedCount == 0
+                        ? clearColor
+                        : alertColor)
+                    .withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _watchlistScreening!.flaggedCount == 0
+                      ? Icons.verified_user_rounded
+                      : Icons.warning_amber_rounded,
+                  size: 16,
+                  color: _watchlistScreening!.flaggedCount == 0
+                      ? clearColor
+                      : alertColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _watchlistScreening!.flaggedCount == 0
+                        ? '${_watchlistScreening!.clearCount}/${_watchlistScreening!.totalWatched} watched entities Clear across ${_watchlistScreening!.totalSanctionsEntries} live OFAC + UN + UK OFSI entries'
+                        : '${_watchlistScreening!.flaggedCount} of ${_watchlistScreening!.totalWatched} watched entities flagged across ${_watchlistScreening!.totalSanctionsEntries} live OFAC + UN + UK OFSI entries',
+                    style: TextStyle(
+                      color: _watchlistScreening!.flaggedCount == 0
+                          ? clearColor
+                          : alertColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final item in widget.watchlist)
           Container(
             width: 356,
             padding: const EdgeInsets.all(12),
@@ -565,6 +718,38 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                         ),
                       ),
                     ),
+                    if (screeningByEntity.containsKey(item.entityId)) ...[
+                      Builder(
+                        builder: (_) {
+                          final scr = screeningByEntity[item.entityId]!;
+                          final pillColor = scr.isClear ? clearColor : alertColor;
+                          return Container(
+                            margin: const EdgeInsets.only(right: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pillColor.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: pillColor.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Text(
+                              scr.isClear
+                                  ? 'Clear'
+                                  : '${scr.matchCount} Match${scr.matchCount == 1 ? '' : 'es'}',
+                              style: TextStyle(
+                                color: pillColor,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     IconButton(
                       tooltip: 'Edit investigator note',
                       icon: Icon(
@@ -694,6 +879,8 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
               ],
             ),
           ),
+          ],
+        ),
       ],
     );
   }

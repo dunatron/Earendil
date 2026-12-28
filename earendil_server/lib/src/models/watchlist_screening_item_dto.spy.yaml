@@ -1,0 +1,8 @@
+class: WatchlistScreeningItemDto
+fields:
+  entityId: UuidValue
+  canonicalName: String
+  isClear: bool
+  matchCount: int
+  topMatchSummary: String?
+  topConfidence: double?
