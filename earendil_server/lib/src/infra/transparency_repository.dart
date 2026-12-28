@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../connectors/au_asic_connector.dart';
 import '../connectors/connector_registry.dart';
 import '../connectors/gleif_connector.dart';
 import '../connectors/registry_connector.dart';
@@ -200,7 +201,30 @@ class TransparencyRepository {
           t.targetEntityId.equals(targetId) &
           t.relationshipType.equals(relType),
     );
-    if (existing != null) return;
+    if (existing != null) {
+      if (existing.validFrom != rel.validFrom ||
+          existing.validTo != rel.validTo ||
+          existing.sharePctMin != rel.sharePctMin ||
+          existing.sharePctMax != rel.sharePctMax ||
+          existing.votingPctMin != rel.votingPctMin ||
+          existing.votingPctMax != rel.votingPctMax ||
+          existing.controlBasis != rel.controlBasis) {
+        await OwnershipEdge.db.updateRow(
+          session,
+          existing.copyWith(
+            sharePctMin: rel.sharePctMin,
+            sharePctMax: rel.sharePctMax,
+            votingPctMin: rel.votingPctMin,
+            votingPctMax: rel.votingPctMax,
+            controlBasis: rel.controlBasis,
+            validFrom: rel.validFrom,
+            validTo: rel.validTo,
+            sourceAssertionId: assertionId,
+          ),
+        );
+      }
+      return;
+    }
 
     await OwnershipEdge.db.insertRow(
       session,
@@ -481,6 +505,7 @@ class TransparencyRepository {
     final focus = await CanonicalEntity.db.findById(session, entityId);
     if (focus == null) return null;
 
+    final evalTime = (asOf ?? DateTime.now()).toUtc();
     final visited = <UuidValue>{entityId};
     var frontier = <UuidValue>{entityId};
     final collectedEdges = <UuidValue, OwnershipEdge>{};
@@ -497,6 +522,7 @@ class TransparencyRepository {
           where: (t) => t.sourceEntityId.equals(nodeId),
         );
         for (final edge in [...inc, ...out]) {
+          if (!_isEdgeActiveAt(edge, evalTime)) continue;
           if (edge.id != null) collectedEdges[edge.id!] = edge;
           if (visited.add(edge.sourceEntityId)) {
             nextFrontier.add(edge.sourceEntityId);
@@ -583,7 +609,6 @@ class TransparencyRepository {
         )
         .toList();
 
-    final evalTime = (asOf ?? DateTime.now()).toUtc();
     final stakes = <OwnershipStakeDto>[];
     final ubos = <OwnershipStakeDto>[];
     final officers = <OfficerAppointmentDto>[];
@@ -671,6 +696,235 @@ class TransparencyRepository {
       provenanceRegistries: provenanceRegistries.toList()..sort(),
       asOf: evalTime,
     );
+  }
+
+
+  /// Compares effective ownership stakes and officers for a company between
+  /// `fromDate` and `toDate` across all temporal edges.
+  Future<OwnershipDiffDto?> getOwnershipDiff(
+    Session session, {
+    required UuidValue entityId,
+    required DateTime fromDate,
+    required DateTime toDate,
+    int maxDepth = 4,
+  }) async {
+    final focus = await CanonicalEntity.db.findById(session, entityId);
+    if (focus == null) return null;
+
+    final visited = <UuidValue>{entityId};
+    var frontier = <UuidValue>{entityId};
+    final collectedEdges = <UuidValue, OwnershipEdge>{};
+
+    for (var depth = 0; depth < maxDepth && frontier.isNotEmpty; depth++) {
+      final nextFrontier = <UuidValue>{};
+      for (final nodeId in frontier) {
+        final inc = await OwnershipEdge.db.find(
+          session,
+          where: (t) => t.targetEntityId.equals(nodeId),
+        );
+        for (final edge in inc) {
+          if (edge.id != null) collectedEdges[edge.id!] = edge;
+          if (visited.add(edge.sourceEntityId)) {
+            nextFrontier.add(edge.sourceEntityId);
+          }
+        }
+      }
+      frontier = nextFrontier;
+      if (visited.length >= 60) break;
+    }
+
+    final graphNodes = <String, GraphNode>{};
+    for (final id in visited) {
+      final e = await CanonicalEntity.db.findById(session, id);
+      if (e != null) {
+        final redacted = _redactEntity(e);
+        graphNodes[id.toString()] = GraphNode(
+          id: id.toString(),
+          name: redacted.canonicalName,
+          kind: _toDomainKind(redacted.entityKind),
+          jurisdiction: redacted.primaryJurisdiction,
+          privacySuppressed: redacted.privacySuppressed,
+        );
+      }
+    }
+
+    final graphEdges = collectedEdges.values
+        .map(
+          (e) => GraphEdge(
+            sourceId: e.sourceEntityId.toString(),
+            targetId: e.targetEntityId.toString(),
+            type: _toDomainRelationshipType(e.relationshipType),
+            sharePctMin: e.sharePctMin,
+            sharePctMax: e.sharePctMax,
+            votingPctMin: e.votingPctMin,
+            votingPctMax: e.votingPctMax,
+            controlBasis: e.controlBasis,
+            validFrom: e.validFrom,
+            validTo: e.validTo,
+          ),
+        )
+        .toList();
+
+    final diff = OwnershipGraphEngine.compareCompanyOwnership(
+      targetEntityId: entityId.toString(),
+      nodes: graphNodes,
+      edges: graphEdges,
+      fromDate: fromDate.toUtc(),
+      toDate: toDate.toUtc(),
+    );
+
+    OwnershipDiffItemDto toItem(OwnershipDiffEntry e) => OwnershipDiffItemDto(
+          entityId: UuidValue.fromString(e.entityId),
+          entityName: e.entityName,
+          entityKind: _toProtocolKind(e.entityKind),
+          previousMinPct: e.previousMinPct,
+          previousMaxPct: e.previousMaxPct,
+          currentMinPct: e.currentMinPct,
+          currentMaxPct: e.currentMaxPct,
+          roleBasis: e.roleBasis,
+          changeSummary: e.changeSummary,
+        );
+
+    return OwnershipDiffDto(
+      targetEntityId: entityId,
+      targetEntityName: _redactEntity(focus).canonicalName,
+      fromDate: fromDate.toUtc(),
+      toDate: toDate.toUtc(),
+      addedOwners: diff.addedOwners.map(toItem).toList(),
+      removedOwners: diff.removedOwners.map(toItem).toList(),
+      changedStakes: diff.changedStakes.map(toItem).toList(),
+      addedOfficers: diff.addedOfficers.map(toItem).toList(),
+      removedOfficers: diff.removedOfficers.map(toItem).toList(),
+    );
+  }
+
+  /// Lists all entities currently tracked on the PostgreSQL watchlist.
+  Future<List<WatchlistItemDto>> listWatchlist(Session session) async {
+    final entries = await WatchlistEntry.db.find(
+      session,
+      orderBy: (t) => t.createdAt,
+    );
+    entries.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final items = <WatchlistItemDto>[];
+    for (final entry in entries) {
+      final entity = await CanonicalEntity.db.findById(session, entry.entityId);
+      if (entity == null) continue;
+      final redacted = _redactEntity(entity);
+      final idents = await EntityIdentifier.db.find(
+        session,
+        where: (t) => t.entityId.equals(entry.entityId),
+      );
+      final primaryId = idents.isEmpty
+          ? null
+          : idents
+              .firstWhere((i) => i.isPrimary, orElse: () => idents.first)
+              .value;
+      final currentCount = await _countAssertionsForEntity(
+        session,
+        entry.entityId,
+        idents: idents,
+      );
+      items.add(
+        WatchlistItemDto(
+          id: entry.id!,
+          entityId: entry.entityId,
+          canonicalName: redacted.canonicalName,
+          entityKind: redacted.entityKind,
+          primaryJurisdiction: redacted.primaryJurisdiction,
+          primaryIdentifier: primaryId,
+          note: entry.note,
+          lastObservedAssertionCount: entry.lastObservedAssertionCount,
+          currentAssertionCount: currentCount,
+          createdAt: entry.createdAt,
+        ),
+      );
+    }
+    return items;
+  }
+
+  /// Toggles an entity on the PostgreSQL watchlist. Returns `true` if now watched.
+  Future<bool> toggleWatchlist(
+    Session session, {
+    required UuidValue entityId,
+    String? note,
+  }) async {
+    final existing = await WatchlistEntry.db.findFirstRow(
+      session,
+      where: (t) => t.entityId.equals(entityId),
+    );
+    if (existing != null) {
+      await WatchlistEntry.db.deleteRow(session, existing);
+      return false;
+    }
+
+    final currentCount = await _countAssertionsForEntity(session, entityId);
+    await WatchlistEntry.db.insertRow(
+      session,
+      WatchlistEntry(
+        entityId: entityId,
+        note: note?.trim().isEmpty ?? true ? null : note!.trim(),
+        lastObservedAssertionCount: currentCount,
+        createdAt: DateTime.now().toUtc(),
+      ),
+    );
+    return true;
+  }
+
+  Future<int> _countAssertionsForEntity(
+    Session session,
+    UuidValue entityId, {
+    List<EntityIdentifier>? idents,
+  }) async {
+    final ids = idents ??
+        await EntityIdentifier.db.find(
+          session,
+          where: (t) => t.entityId.equals(entityId),
+        );
+    final inc = await OwnershipEdge.db.find(
+      session,
+      where: (t) => t.targetEntityId.equals(entityId),
+    );
+    final out = await OwnershipEdge.db.find(
+      session,
+      where: (t) => t.sourceEntityId.equals(entityId),
+    );
+    final assertionIds = <UuidValue>{
+      for (final i in ids) i.sourceAssertionId,
+      for (final e in inc) e.sourceAssertionId,
+      for (final e in out) e.sourceAssertionId,
+    };
+    return assertionIds.length;
+  }
+
+  /// Parses and ingests an AU ASIC bulk CSV snapshot with CC-BY-4.0 SHA-256 provenance.
+  Future<AsicIngestSummaryDto> ingestAuAsicCsv(
+    Session session, {
+    required String csvContent,
+    required AuAsicConnector connector,
+  }) async {
+    final nonEmptyLines = const LineSplitter()
+        .convert(csvContent)
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    final totalDataRows = nonEmptyLines.length > 1 ? nonEmptyLines.length - 1 : 0;
+
+    final fetchResult = connector.parseCsvSnapshot(csvContent);
+    final saved = await ingestFetchResult(session, fetchResult);
+    final skipped = (totalDataRows - fetchResult.entities.length).clamp(0, totalDataRows);
+
+    return AsicIngestSummaryDto(
+      ingestedCount: saved.length,
+      skippedInvalidCount: skipped,
+      entityIds: saved.map((e) => e.id!).toList(),
+      payloadSha256: fetchResult.payloadSha256,
+      licenseId: fetchResult.licenseId,
+    );
+  }
+
+  bool _isEdgeActiveAt(OwnershipEdge edge, DateTime asOf) {
+    if (edge.validFrom != null && asOf.isBefore(edge.validFrom!)) return false;
+    if (edge.validTo != null && !asOf.isBefore(edge.validTo!)) return false;
+    return true;
   }
 
   /// Exports a structured, provenance-hashed JSON dossier for an entity.

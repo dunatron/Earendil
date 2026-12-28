@@ -3,8 +3,12 @@ import 'package:earendil_client/earendil_client.dart';
 import 'package:flutter/material.dart';
 import 'package:zylvani_ui/zylvani_ui.dart';
 
+import 'package:flutter/services.dart';
+
+import '../services/browser_url_sync.dart';
 import '../widgets/dossier_export_dialog.dart';
 import '../widgets/interactive_ownership_graph.dart';
+import '../widgets/transparency_tools_panel.dart';
 
 class TransparencyExplorerScreen extends StatefulWidget {
   const TransparencyExplorerScreen({
@@ -32,19 +36,39 @@ class _TransparencyExplorerScreenState
   String _selectedCountry = 'ALL';
   String _entityFilter = 'ALL'; // ALL | CORPORATE | PERSON
   bool _visualGraphMode = true; // Visual Graph (default) | Structured List
+  String _asOfPreset = 'today'; // 2022 | 2023 | 2024 | today
 
   bool _isBootstrapping = false;
   bool _isSearching = false;
   bool _isLoadingDetail = false;
   bool _isExporting = false;
+  bool _isTogglingWatch = false;
+  bool _linkCopied = false;
   String? _errorMessage;
 
   List<EntitySearchResultDto> _results = const [];
   List<ConnectorStatusDto> _connectors = const [];
+  List<WatchlistItemDto> _watchlist = const [];
   TransparencyStatsDto? _stats;
   EntityDossierDto? _dossier;
   OwnershipGraphDto? _graph;
+  OwnershipDiffDto? _ownershipDiff;
   UuidValue? _selectedEntityId;
+  final List<({UuidValue id, String name, EntityKind kind})> _trail = [];
+
+  static const _asOfPresets = [
+    ('2022', '2022'),
+    ('2023', '2023'),
+    ('2024', '2024'),
+    ('today', 'Today'),
+  ];
+
+  DateTime? _asOfDateForPreset(String preset) => switch (preset) {
+        '2022' => DateTime.utc(2022, 6, 1),
+        '2023' => DateTime.utc(2023, 6, 1),
+        '2024' => DateTime.utc(2024, 9, 1),
+        _ => null,
+      };
 
   static const _countries = ['ALL', 'NZ', 'AU', 'GB', 'US', 'DE'];
   static const _liveExampleQueries = [
@@ -77,24 +101,44 @@ class _TransparencyExplorerScreenState
       _errorMessage = null;
     });
     try {
+      final urlParams = readInitialUrlParams();
+      if (urlParams.asOf != null &&
+          const {'2022', '2023', '2024', 'today'}.contains(urlParams.asOf)) {
+        _asOfPreset = urlParams.asOf!;
+      }
+
       final showcaseFuture = widget.client.transparency.ensureShowcaseSeeded();
       final connectorsFuture = widget.client.transparency
           .listConnectorStatuses();
       final statsFuture = widget.client.transparency.getStats();
+      final watchlistFuture = widget.client.transparency.listWatchlist();
 
       final showcase = await showcaseFuture;
       final connectors = await connectorsFuture;
       final stats = await statsFuture;
+      final watchlist = await watchlistFuture;
 
       if (!mounted) return;
       setState(() {
         _results = showcase;
         _connectors = connectors;
+        _watchlist = watchlist;
         _stats = stats;
         _isBootstrapping = false;
       });
 
-      if (showcase.isNotEmpty) {
+      UuidValue? initialEntityId;
+      if (urlParams.entityId != null && urlParams.entityId!.trim().isNotEmpty) {
+        try {
+          initialEntityId = UuidValue.fromString(urlParams.entityId!.trim());
+        } catch (_) {
+          initialEntityId = null;
+        }
+      }
+
+      if (initialEntityId != null) {
+        await _selectEntity(initialEntityId, hydrateLive: false);
+      } else if (showcase.isNotEmpty) {
         final featured = showcase.firstWhere(
           (r) => r.entity.canonicalName.contains('Southern Cross Operating'),
           orElse: () => showcase.firstWhere(
@@ -173,29 +217,66 @@ class _TransparencyExplorerScreenState
   Future<void> _selectEntity(
     UuidValue entityId, {
     bool hydrateLive = true,
+    int? truncateTrailToIndex,
   }) async {
+    final asOfDate = _asOfDateForPreset(_asOfPreset);
+    syncBrowserUrl(entityId: entityId, asOfPreset: _asOfPreset);
     setState(() {
       _selectedEntityId = entityId;
       _isLoadingDetail = true;
       _errorMessage = null;
+      _linkCopied = false;
     });
     try {
-      final dossier = await widget.client.transparency.getEntityDossier(
+      final dossierFuture = widget.client.transparency.getEntityDossier(
         entityId: entityId,
         hydrateLive: hydrateLive,
       );
-      final graph = await widget.client.transparency.getOwnershipGraph(
+      final graphFuture = widget.client.transparency.getOwnershipGraph(
         entityId: entityId,
+        asOf: asOfDate,
         hydrateLive: false,
       );
-      final stats = await widget.client.transparency.getStats();
+      final diffFuture = asOfDate != null
+          ? widget.client.transparency.getOwnershipDiff(
+              entityId: entityId,
+              fromDate: asOfDate,
+              toDate: DateTime.now().toUtc(),
+            )
+          : Future<OwnershipDiffDto?>.value(null);
+      final statsFuture = widget.client.transparency.getStats();
+
+      final dossier = await dossierFuture;
+      final graph = await graphFuture;
+      final diff = await diffFuture;
+      final stats = await statsFuture;
 
       if (!mounted) return;
       setState(() {
         _dossier = dossier;
         _graph = graph;
+        _ownershipDiff =
+            (dossier?.entity.entityKind == EntityKind.naturalPerson)
+                ? null
+                : diff;
         _stats = stats;
         _isLoadingDetail = false;
+        if (dossier != null && dossier.entity.id != null) {
+          if (truncateTrailToIndex != null &&
+              truncateTrailToIndex >= 0 &&
+              truncateTrailToIndex < _trail.length) {
+            _trail.removeRange(truncateTrailToIndex + 1, _trail.length);
+          } else if (_trail.isEmpty || _trail.last.id != dossier.entity.id) {
+            _trail.add((
+              id: dossier.entity.id!,
+              name: dossier.entity.canonicalName,
+              kind: dossier.entity.entityKind,
+            ));
+            if (_trail.length > 8) {
+              _trail.removeAt(0);
+            }
+          }
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -204,6 +285,127 @@ class _TransparencyExplorerScreenState
         _errorMessage = 'Could not load entity graph: $e';
       });
     }
+  }
+
+  Future<void> _selectAsOfPreset(String preset) async {
+    if (_asOfPreset == preset) return;
+    setState(() => _asOfPreset = preset);
+    final entityId = _selectedEntityId;
+    if (entityId != null) {
+      await _selectEntity(entityId, hydrateLive: false);
+    }
+  }
+
+  bool _isWatched(UuidValue? entityId) {
+    if (entityId == null) return false;
+    return _watchlist.any((w) => w.entityId == entityId);
+  }
+
+  Future<void> _toggleWatchlist(UuidValue entityId) async {
+    if (_isTogglingWatch) return;
+    setState(() => _isTogglingWatch = true);
+    try {
+      await widget.client.transparency.toggleWatchlist(entityId: entityId);
+      final updated = await widget.client.transparency.listWatchlist();
+      if (!mounted) return;
+      setState(() {
+        _watchlist = updated;
+        _isTogglingWatch = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isTogglingWatch = false;
+        _errorMessage = 'Could not update watchlist: $e';
+      });
+    }
+  }
+
+  Future<void> _copyCurrentDeepLink() async {
+    final entityId = _dossier?.entity.id;
+    if (entityId == null) return;
+    final url = buildShareableUrl(
+      entityId: entityId,
+      asOfPreset: _asOfPreset,
+    );
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    setState(() => _linkCopied = true);
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _linkCopied = false);
+    });
+  }
+
+  Future<void> _openFullscreenGraph(
+    ZylvaniSemanticColors colors,
+    OwnershipGraphDto graph,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final size = MediaQuery.sizeOf(dialogContext);
+        final dialogWidth = (size.width * 0.94).clamp(320.0, 1440.0);
+        final dialogHeight = (size.height * 0.88).clamp(420.0, 960.0);
+        return Dialog(
+          backgroundColor: colors.surface,
+          insetPadding: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: colors.border),
+          ),
+          child: SizedBox(
+            width: dialogWidth,
+            height: dialogHeight,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.hub_outlined,
+                        color: colors.accent,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${graph.focusEntity.canonicalName} · ${_asOfPreset == 'today' ? 'Today' : 'As of $_asOfPreset'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.text,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close fullscreen graph',
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        icon: Icon(Icons.close_rounded, color: colors.textMuted),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: InteractiveOwnershipGraph(
+                      graph: graph,
+                      height: dialogHeight - 96,
+                      onSelectNode: (id) {
+                        Navigator.of(dialogContext).pop();
+                        _selectEntity(id, hydrateLive: !graph.isSandboxData);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _exportCurrentDossier() async {
@@ -251,6 +453,10 @@ class _TransparencyExplorerScreenState
                   _buildHeader(colors),
                   const SizedBox(height: 16),
                   _buildSearchSection(colors),
+                  if (_trail.length >= 2) ...[
+                    const SizedBox(height: 10),
+                    _buildInvestigationTrail(colors),
+                  ],
                   if (_errorMessage != null) ...[
                     const SizedBox(height: 12),
                     _buildBanner(colors, _errorMessage!, isError: true),
@@ -279,6 +485,17 @@ class _TransparencyExplorerScreenState
                           dossierCard,
                         ],
                       );
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  TransparencyToolsPanel(
+                    client: widget.client,
+                    watchlist: _watchlist,
+                    onSelectEntity: (id) => _selectEntity(id, hydrateLive: false),
+                    onToggleWatch: _toggleWatchlist,
+                    onAsicIngested: () async {
+                      final stats = await widget.client.transparency.getStats();
+                      if (mounted) setState(() => _stats = stats);
                     },
                   ),
                   const SizedBox(height: 16),
@@ -681,64 +898,129 @@ class _TransparencyExplorerScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Icon(
-                isPerson
-                    ? Icons.person_search_outlined
-                    : Icons.badge_outlined,
-                color: colors.accent,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isPerson
-                      ? 'Person Dossier & Transparency'
-                      : 'Entity Dossier & Provenance',
-                  style: TextStyle(
-                    color: colors.text,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isPerson
+                        ? Icons.person_search_outlined
+                        : Icons.badge_outlined,
+                    color: colors.accent,
+                    size: 18,
                   ),
-                ),
-              ),
-              if (dossier != null)
-                TextButton.icon(
-                  onPressed: _isExporting ? null : _exportCurrentDossier,
-                  style: TextButton.styleFrom(
-                    foregroundColor: colors.accent,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                  const SizedBox(width: 8),
+                  Text(
+                    isPerson
+                        ? 'Person Dossier & Transparency'
+                        : 'Entity Dossier & Provenance',
+                    style: TextStyle(
+                      color: colors.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  icon: _isExporting
-                      ? SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: colors.accent,
-                          ),
-                        )
-                      : const Icon(Icons.download_outlined, size: 15),
-                  label: const Text(
-                    'Export JSON',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              if (_isLoadingDetail)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colors.accent,
+                  if (_isLoadingDetail)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: colors.accent,
+                        ),
+                      ),
                     ),
-                  ),
+                ],
+              ),
+              if (dossier != null && dossier.entity.id != null)
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    TextButton.icon(
+                      onPressed: _isTogglingWatch
+                          ? null
+                          : () => _toggleWatchlist(dossier.entity.id!),
+                      style: TextButton.styleFrom(
+                        foregroundColor: _isWatched(dossier.entity.id)
+                            ? colors.success
+                            : colors.textMuted,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                      ),
+                      icon: Icon(
+                        _isWatched(dossier.entity.id)
+                            ? Icons.bookmark_added_rounded
+                            : Icons.bookmark_add_outlined,
+                        size: 15,
+                      ),
+                      label: Text(
+                        _isWatched(dossier.entity.id) ? 'Watching' : 'Watch',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _copyCurrentDeepLink,
+                      style: TextButton.styleFrom(
+                        foregroundColor:
+                            _linkCopied ? colors.success : colors.textMuted,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                      ),
+                      icon: Icon(
+                        _linkCopied ? Icons.check_rounded : Icons.link_rounded,
+                        size: 15,
+                      ),
+                      label: Text(
+                        _linkCopied ? 'Copied' : 'Copy Link',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _isExporting ? null : _exportCurrentDossier,
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.accent,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                      ),
+                      icon: _isExporting
+                          ? SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.accent,
+                              ),
+                            )
+                          : const Icon(Icons.download_outlined, size: 15),
+                      label: const Text(
+                        'Export JSON',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -844,26 +1126,7 @@ class _TransparencyExplorerScreenState
             if (isPerson &&
                 graph != null &&
                 graph.sharedConnections.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              _sectionLabel(
-                colors,
-                'Co-Directors & Shared Connections (${graph.sharedConnections.length})',
-              ),
-              const SizedBox(height: 8),
-              for (final sc in graph.sharedConnections)
-                _graphNodeTile(
-                  colors,
-                  title: sc.otherEntityName,
-                  subtitle: 'Shared via: ${sc.sharedCompanyNames.join(', ')}',
-                  badges: [
-                    if (sc.privacySuppressed) 'Suppressed',
-                    sc.otherEntityKind == EntityKind.naturalPerson
-                        ? 'Co-Director'
-                        : 'Co-Owner',
-                  ],
-                  onTap: () =>
-                      _selectEntity(sc.otherEntityId, hydrateLive: false),
-                ),
+              ..._buildSplitSharedConnections(colors, graph.sharedConnections),
             ],
             const SizedBox(height: 16),
             _sectionLabel(
@@ -1084,6 +1347,12 @@ class _TransparencyExplorerScreenState
               ),
             ],
           ],
+          const SizedBox(height: 10),
+          _buildAsOfTimelineBar(colors),
+          if (_asOfPreset != 'today' && _ownershipDiff != null) ...[
+            const SizedBox(height: 10),
+            _buildOwnershipDiffCard(colors, _ownershipDiff!),
+          ],
           const SizedBox(height: 12),
           if (graph == null)
             Text(
@@ -1098,6 +1367,7 @@ class _TransparencyExplorerScreenState
               height: isWide ? 470 : 370,
               onSelectNode: (id) =>
                   _selectEntity(id, hydrateLive: !graph.isSandboxData),
+              onExpandFullscreen: () => _openFullscreenGraph(colors, graph),
             ),
             const SizedBox(height: 12),
             _buildCompactSummaryStrip(colors, graph),
@@ -1259,28 +1529,8 @@ class _TransparencyExplorerScreenState
               ],
               onTap: () => _selectEntity(link.companyId, hydrateLive: false),
             ),
-          if (graph.sharedConnections.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            _sectionLabel(
-              colors,
-              'Co-Directors & Shared Connections (${graph.sharedConnections.length})',
-            ),
-            const SizedBox(height: 6),
-            for (final sc in graph.sharedConnections)
-              _graphNodeTile(
-                colors,
-                title: sc.otherEntityName,
-                subtitle: 'Via: ${sc.sharedCompanyNames.join(', ')}',
-                badges: [
-                  if (sc.privacySuppressed) 'Suppressed',
-                  sc.otherEntityKind == EntityKind.naturalPerson
-                      ? 'Person'
-                      : 'Corporate',
-                ],
-                onTap: () =>
-                    _selectEntity(sc.otherEntityId, hydrateLive: false),
-              ),
-          ],
+          if (graph.sharedConnections.isNotEmpty)
+            ..._buildSplitSharedConnections(colors, graph.sharedConnections),
         ],
       );
     }
@@ -1378,6 +1628,379 @@ class _TransparencyExplorerScreenState
         ],
       ],
     );
+  }
+
+
+  Widget _buildInvestigationTrail(ZylvaniSemanticColors colors) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.border),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            Icon(Icons.route_rounded, size: 15, color: colors.accent),
+            const SizedBox(width: 8),
+            Text(
+              'Trail:',
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 8),
+            for (var i = 0; i < _trail.length; i++) ...[
+              if (i > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 15,
+                    color: colors.textMuted,
+                  ),
+                ),
+              InkWell(
+                onTap: i == _trail.length - 1
+                    ? null
+                    : () => _selectEntity(
+                          _trail[i].id,
+                          hydrateLive: false,
+                          truncateTrailToIndex: i,
+                        ),
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: i == _trail.length - 1
+                        ? colors.accent.withValues(alpha: 0.14)
+                        : colors.bg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: i == _trail.length - 1
+                          ? colors.accent
+                          : colors.border,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _trail[i].kind == EntityKind.naturalPerson
+                            ? Icons.person_outline_rounded
+                            : Icons.apartment_rounded,
+                        size: 12,
+                        color: i == _trail.length - 1
+                            ? colors.accent
+                            : colors.textMuted,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _trail[i].name,
+                        style: TextStyle(
+                          color: i == _trail.length - 1
+                              ? colors.accent
+                              : colors.text,
+                          fontSize: 11.5,
+                          fontWeight: i == _trail.length - 1
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAsOfTimelineBar(ZylvaniSemanticColors colors) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: colors.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.border),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.history_rounded, size: 15, color: colors.accent),
+              const SizedBox(width: 6),
+              Text(
+                'As-of Date:',
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final preset in _asOfPresets)
+                    InkWell(
+                      onTap: () => _selectAsOfPreset(preset.$1),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _asOfPreset == preset.$1
+                              ? colors.accent
+                              : colors.surface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _asOfPreset == preset.$1
+                                ? colors.accent
+                                : colors.border,
+                          ),
+                        ),
+                        child: Text(
+                          preset.$2,
+                          style: TextStyle(
+                            color: _asOfPreset == preset.$1
+                                ? Colors.white
+                                : colors.text,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          if (_asOfPreset != 'today')
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: colors.accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: colors.accent.withValues(alpha: 0.5)),
+              ),
+              child: Text(
+                'Compare vs Today · $_asOfPreset -> Today',
+                style: TextStyle(
+                  color: colors.accent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOwnershipDiffCard(
+    ZylvaniSemanticColors colors,
+    OwnershipDiffDto diff,
+  ) {
+    final hasAny = diff.addedOwners.isNotEmpty ||
+        diff.removedOwners.isNotEmpty ||
+        diff.changedStakes.isNotEmpty ||
+        diff.addedOfficers.isNotEmpty ||
+        diff.removedOfficers.isNotEmpty;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.accent.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.compare_arrows_rounded, size: 16, color: colors.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Ownership & Officer Changes ($_asOfPreset -> Today)',
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!hasAny)
+            Text(
+              'No ownership stake shifts or officer appointments changed between $_asOfPreset and Today.',
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            )
+          else ...[
+            for (final item in diff.changedStakes)
+              _diffRow(
+                colors,
+                symbol: 'Δ',
+                tint: colors.accent,
+                label: '${item.entityName}: ${item.changeSummary}',
+                onTap: () => _selectEntity(item.entityId, hydrateLive: false),
+              ),
+            for (final item in diff.addedOwners)
+              _diffRow(
+                colors,
+                symbol: '+',
+                tint: colors.success,
+                label: '${item.entityName}: ${item.changeSummary}',
+                onTap: () => _selectEntity(item.entityId, hydrateLive: false),
+              ),
+            for (final item in diff.removedOwners)
+              _diffRow(
+                colors,
+                symbol: '-',
+                tint: const Color(0xFFF59E0B),
+                label: '${item.entityName}: ${item.changeSummary}',
+                onTap: () => _selectEntity(item.entityId, hydrateLive: false),
+              ),
+            for (final item in diff.addedOfficers)
+              _diffRow(
+                colors,
+                symbol: '+',
+                tint: colors.success,
+                label: '${item.entityName}: ${item.changeSummary}',
+                onTap: () => _selectEntity(item.entityId, hydrateLive: false),
+              ),
+            for (final item in diff.removedOfficers)
+              _diffRow(
+                colors,
+                symbol: '-',
+                tint: const Color(0xFFF59E0B),
+                label: '${item.entityName}: ${item.changeSummary}',
+                onTap: () => _selectEntity(item.entityId, hydrateLive: false),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _diffRow(
+    ZylvaniSemanticColors colors, {
+    required String symbol,
+    required Color tint,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tint.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                symbol,
+                style: TextStyle(
+                  color: tint,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: colors.text,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildSplitSharedConnections(
+    ZylvaniSemanticColors colors,
+    List<SharedConnectionDto> all,
+  ) {
+    final people = all
+        .where((sc) => sc.otherEntityKind == EntityKind.naturalPerson)
+        .toList();
+    final corporates = all
+        .where((sc) => sc.otherEntityKind != EntityKind.naturalPerson)
+        .toList();
+
+    return [
+      if (people.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        _sectionLabel(
+          colors,
+          'Co-Directors & Human Connections (${people.length})',
+        ),
+        const SizedBox(height: 8),
+        for (final sc in people)
+          _graphNodeTile(
+            colors,
+            title: sc.otherEntityName,
+            subtitle: 'Co-director via: ${sc.sharedCompanyNames.join(', ')}',
+            badges: [
+              if (sc.privacySuppressed) 'Suppressed',
+              'Co-Director',
+            ],
+            onTap: () => _selectEntity(sc.otherEntityId, hydrateLive: false),
+          ),
+      ],
+      if (corporates.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        _sectionLabel(
+          colors,
+          'Shared Corporate Co-Owners (${corporates.length})',
+        ),
+        const SizedBox(height: 8),
+        for (final sc in corporates)
+          _graphNodeTile(
+            colors,
+            title: sc.otherEntityName,
+            subtitle: 'Shared entity via: ${sc.sharedCompanyNames.join(', ')}',
+            badges: const ['Corporate Co-Owner'],
+            onTap: () => _selectEntity(sc.otherEntityId, hydrateLive: false),
+          ),
+      ],
+    ];
   }
 
   Widget _buildConnectorsFooter(ZylvaniSemanticColors colors) {

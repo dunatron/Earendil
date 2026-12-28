@@ -228,6 +228,61 @@ class PersonNetworkAnalysis {
   final List<List<String>> detectedCycles;
 }
 
+class OwnershipDiffEntry {
+  const OwnershipDiffEntry({
+    required this.entityId,
+    required this.entityName,
+    required this.entityKind,
+    this.previousMinPct,
+    this.previousMaxPct,
+    this.currentMinPct,
+    this.currentMaxPct,
+    this.roleBasis,
+    required this.changeSummary,
+  });
+
+  final String entityId;
+  final String entityName;
+  final GraphEntityKind entityKind;
+  final double? previousMinPct;
+  final double? previousMaxPct;
+  final double? currentMinPct;
+  final double? currentMaxPct;
+  final String? roleBasis;
+  final String changeSummary;
+}
+
+class OwnershipDiffAnalysis {
+  const OwnershipDiffAnalysis({
+    required this.targetEntityId,
+    required this.targetEntityName,
+    required this.fromDate,
+    required this.toDate,
+    required this.addedOwners,
+    required this.removedOwners,
+    required this.changedStakes,
+    required this.addedOfficers,
+    required this.removedOfficers,
+  });
+
+  final String targetEntityId;
+  final String targetEntityName;
+  final DateTime fromDate;
+  final DateTime toDate;
+  final List<OwnershipDiffEntry> addedOwners;
+  final List<OwnershipDiffEntry> removedOwners;
+  final List<OwnershipDiffEntry> changedStakes;
+  final List<OwnershipDiffEntry> addedOfficers;
+  final List<OwnershipDiffEntry> removedOfficers;
+
+  bool get hasChanges =>
+      addedOwners.isNotEmpty ||
+      removedOwners.isNotEmpty ||
+      changedStakes.isNotEmpty ||
+      addedOfficers.isNotEmpty ||
+      removedOfficers.isNotEmpty;
+}
+
 abstract final class OwnershipGraphEngine {
   /// Traces upstream owners, UBOs (>= [uboThresholdPct]), officers/directors,
   /// and cycles for a target company.
@@ -475,6 +530,146 @@ abstract final class OwnershipGraphEngine {
       sharedConnections: sharedConnections,
       detectedCycles: detectedCycles,
     );
+  }
+
+
+  /// Compares effective ownership stakes and officer appointments for a target
+  /// company between two points in time (`fromDate` -> `toDate`).
+  static OwnershipDiffAnalysis compareCompanyOwnership({
+    required String targetEntityId,
+    required Map<String, GraphNode> nodes,
+    required List<GraphEdge> edges,
+    required DateTime fromDate,
+    required DateTime toDate,
+    double uboThresholdPct = 25.0,
+    int maxDepth = 12,
+  }) {
+    final before = analyzeCompanyOwnership(
+      targetEntityId: targetEntityId,
+      nodes: nodes,
+      edges: edges,
+      asOf: fromDate,
+      uboThresholdPct: uboThresholdPct,
+      maxDepth: maxDepth,
+    );
+    final after = analyzeCompanyOwnership(
+      targetEntityId: targetEntityId,
+      nodes: nodes,
+      edges: edges,
+      asOf: toDate,
+      uboThresholdPct: uboThresholdPct,
+      maxDepth: maxDepth,
+    );
+
+    final beforeStakes = {for (final s in before.stakes) s.ownerId: s};
+    final afterStakes = {for (final s in after.stakes) s.ownerId: s};
+
+    final addedOwners = <OwnershipDiffEntry>[];
+    final removedOwners = <OwnershipDiffEntry>[];
+    final changedStakes = <OwnershipDiffEntry>[];
+
+    for (final s in after.stakes) {
+      final prev = beforeStakes[s.ownerId];
+      if (prev == null) {
+        addedOwners.add(
+          OwnershipDiffEntry(
+            entityId: s.ownerId,
+            entityName: s.ownerName,
+            entityKind: s.ownerKind,
+            currentMinPct: s.effectiveMinPct,
+            currentMaxPct: s.effectiveMaxPct,
+            changeSummary:
+                'Entered at ${_fmtPctRange(s.effectiveMinPct, s.effectiveMaxPct)}',
+          ),
+        );
+      } else if ((prev.effectiveMinPct - s.effectiveMinPct).abs() > 0.01 ||
+          (prev.effectiveMaxPct - s.effectiveMaxPct).abs() > 0.01) {
+        final deltaMax = _round2(s.effectiveMaxPct - prev.effectiveMaxPct);
+        final sign = deltaMax >= 0 ? '+' : '';
+        changedStakes.add(
+          OwnershipDiffEntry(
+            entityId: s.ownerId,
+            entityName: s.ownerName,
+            entityKind: s.ownerKind,
+            previousMinPct: prev.effectiveMinPct,
+            previousMaxPct: prev.effectiveMaxPct,
+            currentMinPct: s.effectiveMinPct,
+            currentMaxPct: s.effectiveMaxPct,
+            changeSummary:
+                '${_fmtPctRange(prev.effectiveMinPct, prev.effectiveMaxPct)} -> ${_fmtPctRange(s.effectiveMinPct, s.effectiveMaxPct)} ($sign${deltaMax.toStringAsFixed(deltaMax % 1 == 0 ? 0 : 1)}%)',
+          ),
+        );
+      }
+    }
+
+    for (final s in before.stakes) {
+      if (!afterStakes.containsKey(s.ownerId)) {
+        removedOwners.add(
+          OwnershipDiffEntry(
+            entityId: s.ownerId,
+            entityName: s.ownerName,
+            entityKind: s.ownerKind,
+            previousMinPct: s.effectiveMinPct,
+            previousMaxPct: s.effectiveMaxPct,
+            changeSummary:
+                'Exited (previously ${_fmtPctRange(s.effectiveMinPct, s.effectiveMaxPct)})',
+          ),
+        );
+      }
+    }
+
+    final beforeOfficers = {for (final o in before.officers) o.officerId: o};
+    final afterOfficers = {for (final o in after.officers) o.officerId: o};
+
+    final addedOfficers = <OwnershipDiffEntry>[];
+    final removedOfficers = <OwnershipDiffEntry>[];
+
+    for (final o in after.officers) {
+      if (!beforeOfficers.containsKey(o.officerId)) {
+        addedOfficers.add(
+          OwnershipDiffEntry(
+            entityId: o.officerId,
+            entityName: o.officerName,
+            entityKind: o.officerKind,
+            roleBasis: o.roleBasis,
+            changeSummary: 'Appointed ${o.roleBasis ?? "Officer/Director"}',
+          ),
+        );
+      }
+    }
+
+    for (final o in before.officers) {
+      if (!afterOfficers.containsKey(o.officerId)) {
+        removedOfficers.add(
+          OwnershipDiffEntry(
+            entityId: o.officerId,
+            entityName: o.officerName,
+            entityKind: o.officerKind,
+            roleBasis: o.roleBasis,
+            changeSummary: 'Stepped down (${o.roleBasis ?? "Officer/Director"})',
+          ),
+        );
+      }
+    }
+
+    return OwnershipDiffAnalysis(
+      targetEntityId: targetEntityId,
+      targetEntityName: nodes[targetEntityId]?.displayName ?? targetEntityId,
+      fromDate: fromDate,
+      toDate: toDate,
+      addedOwners: addedOwners,
+      removedOwners: removedOwners,
+      changedStakes: changedStakes,
+      addedOfficers: addedOfficers,
+      removedOfficers: removedOfficers,
+    );
+  }
+
+  static String _fmtPctRange(double minPct, double maxPct) {
+    String fmt(double v) =>
+        (v - v.roundToDouble()).abs() < 0.05 ? '${v.round()}%' : '${v.toStringAsFixed(1)}%';
+    if ((minPct - maxPct).abs() < 0.05) return fmt(maxPct);
+    return '${fmt(minPct)}–${fmt(maxPct)}';
   }
 
   static double _round2(double value) => (value * 100.0).roundToDouble() / 100.0;

@@ -1,0 +1,11 @@
+class: OwnershipDiffItemDto
+fields:
+  entityId: UuidValue
+  entityName: String
+  entityKind: EntityKind
+  previousMinPct: double?
+  previousMaxPct: double?
+  currentMinPct: double?
+  currentMaxPct: double?
+  roleBasis: String?
+  changeSummary: String

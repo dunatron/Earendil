@@ -123,6 +123,51 @@ class TransparencyEndpoint extends Endpoint {
     );
   }
 
+  /// Compares effective ownership stakes and officers between two historical dates.
+  Future<OwnershipDiffDto?> getOwnershipDiff(
+    Session session, {
+    required UuidValue entityId,
+    required DateTime fromDate,
+    required DateTime toDate,
+  }) async {
+    return _repository.getOwnershipDiff(
+      session,
+      entityId: entityId,
+      fromDate: fromDate,
+      toDate: toDate,
+    );
+  }
+
+  /// Lists all companies and people currently tracked on the PostgreSQL watchlist.
+  Future<List<WatchlistItemDto>> listWatchlist(Session session) async {
+    return _repository.listWatchlist(session);
+  }
+
+  /// Adds or removes an entity from the PostgreSQL watchlist.
+  Future<bool> toggleWatchlist(
+    Session session, {
+    required UuidValue entityId,
+    String? note,
+  }) async {
+    return _repository.toggleWatchlist(
+      session,
+      entityId: entityId,
+      note: note,
+    );
+  }
+
+  /// Parses and ingests an AU ASIC bulk CSV snapshot with CC-BY-4.0 SHA-256 provenance.
+  Future<AsicIngestSummaryDto> ingestAuAsicCsv(
+    Session session, {
+    required String csvContent,
+  }) async {
+    return _repository.ingestAuAsicCsv(
+      session,
+      csvContent: csvContent,
+      connector: _connectors.auAsic,
+    );
+  }
+
   /// Exports a structured, SHA-256 provenance-verified JSON transparency dossier.
   Future<String?> exportDossierJson(
     Session session, {

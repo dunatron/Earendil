@@ -1,0 +1,14 @@
+class: WatchlistEntry
+table: watchlist_entry
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  entityId: UuidValue
+  note: String?
+  lastObservedAssertionCount: int, default=0
+  createdAt: DateTime, default=now
+indexes:
+  watchlist_entry_entity_unique_idx:
+    fields: entityId
+    unique: true
+  watchlist_entry_created_idx:
+    fields: createdAt

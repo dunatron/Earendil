@@ -510,6 +510,95 @@ class Endpoints extends _is.EndpointDispatch {
                         hydrateLive: params['hydrateLive'],
                       ),
         ),
+        'getOwnershipDiff': _is.MethodConnector(
+          name: 'getOwnershipDiff',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'fromDate': _is.ParameterDescription(
+              name: 'fromDate',
+              type: _is.getType<DateTime>(),
+              nullable: false,
+            ),
+            'toDate': _is.ParameterDescription(
+              name: 'toDate',
+              type: _is.getType<DateTime>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .getOwnershipDiff(
+                        session,
+                        entityId: params['entityId'],
+                        fromDate: params['fromDate'],
+                        toDate: params['toDate'],
+                      ),
+        ),
+        'listWatchlist': _is.MethodConnector(
+          name: 'listWatchlist',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .listWatchlist(session),
+        ),
+        'toggleWatchlist': _is.MethodConnector(
+          name: 'toggleWatchlist',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'note': _is.ParameterDescription(
+              name: 'note',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .toggleWatchlist(
+                        session,
+                        entityId: params['entityId'],
+                        note: params['note'],
+                      ),
+        ),
+        'ingestAuAsicCsv': _is.MethodConnector(
+          name: 'ingestAuAsicCsv',
+          params: {
+            'csvContent': _is.ParameterDescription(
+              name: 'csvContent',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .ingestAuAsicCsv(
+                        session,
+                        csvContent: params['csvContent'],
+                      ),
+        ),
         'exportDossierJson': _is.MethodConnector(
           name: 'exportDossierJson',
           params: {

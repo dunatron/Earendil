@@ -93,6 +93,14 @@ class SandboxTransparencyFixtures {
     value: 'SANDBOX-PERSON-MARCUS-REID',
   );
 
+
+  static final NormalizedIdentifier personArthurId =
+      IdentifierNormalizer.normalize(
+    country: 'NZ',
+    scheme: DomainIdentifierScheme.other,
+    value: 'SANDBOX-PERSON-ARTHUR-VANCE',
+  );
+
   static final NormalizedIdentifier personSuppressedId =
       IdentifierNormalizer.normalize(
     country: 'NZ',
@@ -168,6 +176,16 @@ class SandboxTransparencyFixtures {
     status: 'Active',
     legalForm: 'Natural Person (UK PSC & Director)',
     identifiers: [personMarcusId],
+  );
+
+
+  static final ConnectorEntityRecord personArthur = ConnectorEntityRecord(
+    canonicalName: 'Arthur Vance',
+    entityKind: GraphEntityKind.naturalPerson,
+    primaryJurisdiction: 'NZ',
+    status: 'Active',
+    legalForm: 'Natural Person (Former Director & UBO)',
+    identifiers: [personArthurId],
   );
 
   static final ConnectorEntityRecord personSuppressed = ConnectorEntityRecord(
@@ -293,7 +311,31 @@ class SandboxTransparencyFixtures {
       controlBasis: 'Shareholding (NZ Companies Register Sandbox)',
       validFrom: DateTime.utc(2019, 10, 15),
     ),
-    // Claire Bennett owns 40% directly of NZ Operating (total = 40% + 30% = 70% UBO!).
+    // Historical (2021-01-01 to 2024-06-30): Arthur Vance held 40% direct stake & MD role
+    // on NZ Operating prior to July 2024 transition to Claire Bennett.
+    ConnectorRelationshipRecord(
+      sourceEntityName: personArthur.canonicalName,
+      sourceEntityKind: GraphEntityKind.naturalPerson,
+      sourceIdentifier: personArthurId,
+      targetIdentifier: nzOperatingNzbn,
+      relationshipType: GraphRelationshipType.shareholding,
+      sharePctMin: 40.0,
+      sharePctMax: 40.0,
+      controlBasis: 'Historical direct shareholding (exited 2024-06-30)',
+      validFrom: DateTime.utc(2021, 1, 1),
+      validTo: DateTime.utc(2024, 6, 30),
+    ),
+    ConnectorRelationshipRecord(
+      sourceEntityName: personArthur.canonicalName,
+      sourceEntityKind: GraphEntityKind.naturalPerson,
+      sourceIdentifier: personArthurId,
+      targetIdentifier: nzOperatingNzbn,
+      relationshipType: GraphRelationshipType.officerDirector,
+      controlBasis: 'Managing Director (2021–2024, NZ Sandbox)',
+      validFrom: DateTime.utc(2021, 1, 1),
+      validTo: DateTime.utc(2024, 6, 30),
+    ),
+    // Claire Bennett acquired 40% directly of NZ Operating on 2024-07-01 (total = 40% + 30% = 70% UBO!).
     ConnectorRelationshipRecord(
       sourceEntityName: personClaire.canonicalName,
       sourceEntityKind: GraphEntityKind.naturalPerson,
@@ -302,8 +344,8 @@ class SandboxTransparencyFixtures {
       relationshipType: GraphRelationshipType.shareholding,
       sharePctMin: 40.0,
       sharePctMax: 40.0,
-      controlBasis: 'Direct shareholding (NZ Companies Register Sandbox)',
-      validFrom: DateTime.utc(2019, 10, 15),
+      controlBasis: 'Direct shareholding (acquired 2024-07-01, NZ Sandbox)',
+      validFrom: DateTime.utc(2024, 7, 1),
     ),
     // NZ Grid Services holds 10% cross-stake in NZ Operating (surfaces cycle right on NZ Operating!).
     ConnectorRelationshipRecord(
@@ -315,17 +357,17 @@ class SandboxTransparencyFixtures {
       sharePctMin: 10.0,
       sharePctMax: 10.0,
       controlBasis: 'Treasury cross-shareholding (Circular Group Structure)',
-      validFrom: DateTime.utc(2021, 1, 15),
+      validFrom: DateTime.utc(2023, 1, 15),
     ),
-    // Claire Bennett is Director of NZ Operating.
+    // Claire Bennett became Managing Director of NZ Operating on 2024-07-01.
     ConnectorRelationshipRecord(
       sourceEntityName: personClaire.canonicalName,
       sourceEntityKind: GraphEntityKind.naturalPerson,
       sourceIdentifier: personClaireId,
       targetIdentifier: nzOperatingNzbn,
       relationshipType: GraphRelationshipType.officerDirector,
-      controlBasis: 'Managing Director (NZ Companies Register Sandbox)',
-      validFrom: DateTime.utc(2019, 10, 15),
+      controlBasis: 'Managing Director (appointed 2024-07-01, NZ Sandbox)',
+      validFrom: DateTime.utc(2024, 7, 1),
     ),
     // Privacy-suppressed natural person co-director of NZ Operating.
     ConnectorRelationshipRecord(
@@ -374,6 +416,7 @@ class SandboxTransparencyFixtures {
         nzOperating,
         nzGridServices,
         personClaire,
+        personArthur,
         personSuppressed,
       ];
 
@@ -395,6 +438,7 @@ class SandboxTransparencyFixtures {
         auFibreAbn,
         personClaireId,
         personMarcusId,
+        personArthurId,
         personSuppressedId,
       ];
 
