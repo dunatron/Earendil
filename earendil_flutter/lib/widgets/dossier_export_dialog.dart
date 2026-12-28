@@ -10,10 +10,14 @@ class DossierExportDialog extends StatefulWidget {
     super.key,
     required this.entityName,
     required this.jsonContent,
+    this.title = 'Transparency Dossier Export',
+    this.filenameSuffix = 'dossier.json',
   });
 
   final String entityName;
   final String jsonContent;
+  final String title;
+  final String filenameSuffix;
 
   @override
   State<DossierExportDialog> createState() => _DossierExportDialogState();
@@ -27,7 +31,7 @@ class _DossierExportDialogState extends State<DossierExportDialog> {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
         .replaceAll(RegExp(r'^-+|-+$'), '');
-    return '${slug.isEmpty ? 'earendil-entity' : slug}-dossier.json';
+    return '${slug.isEmpty ? 'earendil-entity' : slug}-${widget.filenameSuffix}';
   }
 
   Future<void> _copyJson() async {

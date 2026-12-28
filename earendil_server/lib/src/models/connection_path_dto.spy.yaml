@@ -1,0 +1,6 @@
+class: ConnectionPathDto
+fields:
+  fromEntityId: UuidValue
+  toEntityId: UuidValue
+  hopCount: int
+  hops: List<ConnectionHopDto>

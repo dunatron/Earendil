@@ -23,7 +23,9 @@ transparency:
   - listWatchlist:
   - toggleWatchlist:
   - ingestAuAsicCsv:
+  - findConnectionPaths:
   - exportDossierJson:
+  - exportBodsV04Json:
   - listConnectorStatuses:
   - getStats:
   - seedSandboxDemo:

@@ -60,6 +60,15 @@ class TransparencyEndpoint extends Endpoint {
         if (live.entities.isNotEmpty) {
           await _repository.ingestFetchResult(session, live);
         }
+
+        final secLive = await _connectors.usSecEdgar.searchByName(
+          query: trimmed,
+          country: country,
+          limit: limit.clamp(1, 3),
+        );
+        if (secLive.entities.isNotEmpty || secLive.relationships.isNotEmpty) {
+          await _repository.ingestFetchResult(session, secLive);
+        }
       }
 
       for (final connector in _connectors.swappableConnectors) {
@@ -98,6 +107,11 @@ class TransparencyEndpoint extends Endpoint {
         entityId: entityId,
         gleif: _connectors.gleif,
       );
+      await _repository.hydrateSecEdgarSubsidiaries(
+        session,
+        entityId: entityId,
+        secEdgar: _connectors.usSecEdgar,
+      );
     }
     return _repository.getEntityDossier(session, entityId: entityId);
   }
@@ -114,6 +128,11 @@ class TransparencyEndpoint extends Endpoint {
         session,
         entityId: entityId,
         gleif: _connectors.gleif,
+      );
+      await _repository.hydrateSecEdgarSubsidiaries(
+        session,
+        entityId: entityId,
+        secEdgar: _connectors.usSecEdgar,
       );
     }
     return _repository.getOwnershipGraph(
@@ -168,12 +187,40 @@ class TransparencyEndpoint extends Endpoint {
     );
   }
 
+  /// Finds shortest connection paths between two entities ("How are A & B connected?").
+  Future<List<ConnectionPathDto>> findConnectionPaths(
+    Session session, {
+    required UuidValue fromEntityId,
+    required UuidValue toEntityId,
+    DateTime? asOf,
+  }) async {
+    return _repository.findConnectionPaths(
+      session,
+      fromEntityId: fromEntityId,
+      toEntityId: toEntityId,
+      asOf: asOf,
+    );
+  }
+
   /// Exports a structured, SHA-256 provenance-verified JSON transparency dossier.
   Future<String?> exportDossierJson(
     Session session, {
     required UuidValue entityId,
   }) async {
     return _repository.exportDossierJson(session, entityId: entityId);
+  }
+
+  /// Exports an OpenOwnership Beneficial Ownership Data Standard (BODS) v0.4 JSON array.
+  Future<String?> exportBodsV04Json(
+    Session session, {
+    required UuidValue entityId,
+    DateTime? asOf,
+  }) async {
+    return _repository.exportBodsV04Json(
+      session,
+      entityId: entityId,
+      asOf: asOf,
+    );
   }
 
   /// Lists all official open connectors and their Live vs Sandbox Mock status.
@@ -231,6 +278,8 @@ class TransparencyEndpoint extends Endpoint {
         IdentifierScheme.auAcn => DomainIdentifierScheme.auAcn,
         IdentifierScheme.gleifLei => DomainIdentifierScheme.gleifLei,
         IdentifierScheme.ukCrn => DomainIdentifierScheme.ukCrn,
+        IdentifierScheme.usCik => DomainIdentifierScheme.usCik,
+        IdentifierScheme.usEin => DomainIdentifierScheme.usEin,
         IdentifierScheme.other => DomainIdentifierScheme.other,
       };
 }

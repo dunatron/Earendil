@@ -42,7 +42,11 @@ class _TransparencyExplorerScreenState
   bool _isSearching = false;
   bool _isLoadingDetail = false;
   bool _isExporting = false;
+  bool _isExportingBods = false;
   bool _isTogglingWatch = false;
+  final GlobalKey _toolsPanelKey = GlobalKey();
+  UuidValue? _traceFromEntityId;
+  int _traceRequestSeq = 0;
   bool _linkCopied = false;
   String? _errorMessage;
 
@@ -75,6 +79,10 @@ class _TransparencyExplorerScreenState
     'Fonterra',
     'Air New Zealand',
     'Unilever',
+  ];
+  static const _secExampleQueries = [
+    ('Apple (AAPL)', 'AAPL'),
+    ('Microsoft (MSFT)', 'MSFT'),
   ];
   static const _sandboxExampleQueries = [
     'Southern Cross',
@@ -321,6 +329,60 @@ class _TransparencyExplorerScreenState
     }
   }
 
+  Future<void> _exportCurrentBods() async {
+    final entityId = _selectedEntityId;
+    final entityName = _dossier?.entity.canonicalName ?? 'entity';
+    if (entityId == null || _isExportingBods) return;
+    setState(() => _isExportingBods = true);
+    try {
+      final jsonStr = await widget.client.transparency.exportBodsV04Json(
+        entityId: entityId,
+        asOf: _asOfDateForPreset(_asOfPreset),
+      );
+      if (!mounted) return;
+      setState(() => _isExportingBods = false);
+      if (jsonStr == null) return;
+      await Clipboard.setData(ClipboardData(text: jsonStr));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('OpenOwnership BODS v0.4 JSON copied to clipboard.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      await showDialog<void>(
+        context: context,
+        builder: (_) => DossierExportDialog(
+          entityName: entityName,
+          jsonContent: jsonStr,
+          title: 'OpenOwnership BODS v0.4 Export',
+          filenameSuffix: 'bods-v0.4.json',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isExportingBods = false;
+        _errorMessage = 'BODS v0.4 export failed: $e';
+      });
+    }
+  }
+
+  void _traceConnectionFromEntity(UuidValue entityId) {
+    setState(() {
+      _traceFromEntityId = entityId;
+      _traceRequestSeq++;
+    });
+    final ctx = _toolsPanelKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   Future<void> _copyCurrentDeepLink() async {
     final entityId = _dossier?.entity.id;
     if (entityId == null) return;
@@ -489,8 +551,13 @@ class _TransparencyExplorerScreenState
                   ),
                   const SizedBox(height: 16),
                   TransparencyToolsPanel(
+                    key: _toolsPanelKey,
                     client: widget.client,
                     watchlist: _watchlist,
+                    asOf: _asOfDateForPreset(_asOfPreset),
+                    knownEntities: _results,
+                    traceFromEntityId: _traceFromEntityId,
+                    traceRequestSeq: _traceRequestSeq,
                     onSelectEntity: (id) => _selectEntity(id, hydrateLive: false),
                     onToggleWatch: _toggleWatchlist,
                     onAsicIngested: () async {
@@ -748,6 +815,22 @@ class _TransparencyExplorerScreenState
                 ),
               const SizedBox(width: 6),
               Text(
+                'Live SEC:',
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              for (final sec in _secExampleQueries)
+                _quickChip(
+                  colors,
+                  label: sec.$1,
+                  isSandbox: false,
+                  onTap: () => _runSearch(sec.$2, 'US'),
+                ),
+              const SizedBox(width: 6),
+              Text(
                 'Sandbox NZ/AU/UK:',
                 style: TextStyle(
                   color: colors.textMuted,
@@ -854,7 +937,12 @@ class _TransparencyExplorerScreenState
                             Text(
                               [
                                 item.entity.primaryJurisdiction,
-                                if (primaryId != null)
+                                if (primaryId != null &&
+                                    primaryId.value
+                                        .toUpperCase()
+                                        .startsWith('SANDBOXPERSON'))
+                                  'Natural Person (Sandbox)'
+                                else if (primaryId != null)
                                   '${_schemeLabel(primaryId.scheme)}: ${primaryId.value}',
                               ].join(' · '),
                               maxLines: 1,
@@ -1020,6 +1108,53 @@ class _TransparencyExplorerScreenState
                         ),
                       ),
                     ),
+                    TextButton.icon(
+                      onPressed: _isExportingBods ? null : _exportCurrentBods,
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.accent,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                      ),
+                      icon: _isExportingBods
+                          ? SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.accent,
+                              ),
+                            )
+                          : const Icon(Icons.schema_outlined, size: 15),
+                      label: const Text(
+                        'Export BODS v0.4',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (dossier.entity.id != null)
+                      TextButton.icon(
+                        onPressed: () =>
+                            _traceConnectionFromEntity(dossier.entity.id!),
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.text,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                        ),
+                        icon: const Icon(Icons.route_rounded, size: 15),
+                        label: const Text(
+                          'Trace Connection',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
             ],
@@ -1300,7 +1435,11 @@ class _TransparencyExplorerScreenState
                   sourceRegistry: graph.provenanceRegistries.isNotEmpty
                       ? graph.provenanceRegistries.first
                       : null,
-                  licenseId: graph.isSandboxData ? 'SANDBOX-MOCK' : 'CC0-1.0',
+                  licenseId: graph.isSandboxData
+                      ? 'SANDBOX-MOCK'
+                      : graph.provenanceRegistries.contains('us_sec_edgar')
+                          ? 'US-PUBLIC-DOMAIN'
+                          : 'CC0-1.0',
                 ),
                 _pill(colors, '${graph.nodes.length} nodes'),
                 _pill(colors, '${graph.edges.length} edges'),
@@ -2301,7 +2440,9 @@ class _TransparencyExplorerScreenState
     final text = overrideText ??
         (isSandbox
             ? 'SANDBOX MOCK · $regLabel'
-            : 'LIVE · $regLabel${licenseId != null ? ' $licenseId' : ''}');
+            : sourceRegistry == 'us_sec_edgar'
+                ? 'LIVE · SEC EDGAR'
+                : 'LIVE · $regLabel${licenseId != null ? ' $licenseId' : ''}');
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
@@ -2354,6 +2495,7 @@ class _TransparencyExplorerScreenState
 
   static String _registryShortLabel(String? reg) => switch (reg) {
     'gleif' => 'GLEIF',
+    'us_sec_edgar' => 'SEC EDGAR',
     'au_asic' => 'AU ASIC',
     'nz_mbie' || 'nz_mbie_mock' => 'NZ MBIE',
     'au_abr' || 'au_abr_mock' => 'AU ABR',
@@ -2369,6 +2511,8 @@ class _TransparencyExplorerScreenState
     IdentifierScheme.auAbn => 'ABN',
     IdentifierScheme.auAcn => 'ACN',
     IdentifierScheme.ukCrn => 'UK CRN',
+    IdentifierScheme.usCik => 'US CIK',
+    IdentifierScheme.usEin => 'US EIN',
     IdentifierScheme.other => 'REG ID',
   };
 

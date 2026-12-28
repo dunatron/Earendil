@@ -5,6 +5,8 @@ import 'package:serverpod/serverpod.dart';
 import '../connectors/au_asic_connector.dart';
 import '../connectors/connector_registry.dart';
 import '../connectors/gleif_connector.dart';
+import '../connectors/us_sec_edgar_connector.dart';
+import '../domain/export/bods_v04_exporter.dart';
 import '../connectors/registry_connector.dart';
 import '../connectors/sandbox_transparency_fixtures.dart';
 import '../domain/graph/ownership_graph_engine.dart';
@@ -301,7 +303,8 @@ class TransparencyRepository {
         session,
         where: (t) {
           var cond =
-              t.canonicalName.ilike('%$trimmed%') & t.privacySuppressed.equals(false);
+              (t.canonicalName.ilike('%$trimmed%') | t.legalForm.ilike('%$trimmed%')) &
+              t.privacySuppressed.equals(false);
           if (country != null && country.trim().length == 2) {
             cond = cond &
                 t.primaryJurisdiction.equals(country.trim().toUpperCase());
@@ -432,6 +435,42 @@ class TransparencyRepository {
     final relResult = await gleif.fetchRelationships(normLei);
     await ingestFetchResult(session, relResult);
   }
+
+  /// Hydrates US SEC EDGAR Form 10-K Exhibit 21 subsidiaries on demand for an entity with a US CIK.
+  Future<void> hydrateSecEdgarSubsidiaries(
+    Session session, {
+    required UuidValue entityId,
+    required UsSecEdgarConnector secEdgar,
+  }) async {
+    final cikRow = await EntityIdentifier.db.findFirstRow(
+      session,
+      where: (t) =>
+          t.entityId.equals(entityId) &
+          t.scheme.equals(IdentifierScheme.usCik),
+    );
+    if (cikRow == null) return;
+
+    // Skip if subsidiaries are already hydrated for this SEC entity.
+    final existingChildren = await OwnershipEdge.db.count(
+      session,
+      where: (t) => t.sourceEntityId.equals(entityId),
+    );
+    if (existingChildren > 0) return;
+
+    final normCik = IdentifierNormalizer.normalize(
+      country: 'US',
+      scheme: DomainIdentifierScheme.usCik,
+      value: cikRow.value,
+    );
+    if (!normCik.isValid) return;
+
+    final result = await secEdgar.lookupByIdentifier(
+      normCik,
+      includeRelationships: true,
+    );
+    await ingestFetchResult(session, result);
+  }
+
 
   /// Returns a complete entity dossier with identifiers, source assertions, and direct edges.
   Future<EntityDossierDto?> getEntityDossier(
@@ -916,6 +955,7 @@ class TransparencyRepository {
       ingestedCount: saved.length,
       skippedInvalidCount: skipped,
       entityIds: saved.map((e) => e.id!).toList(),
+      importedEntityNames: saved.map((e) => e.canonicalName).toList(),
       payloadSha256: fetchResult.payloadSha256,
       licenseId: fetchResult.licenseId,
     );
@@ -925,6 +965,198 @@ class TransparencyRepository {
     if (edge.validFrom != null && asOf.isBefore(edge.validFrom!)) return false;
     if (edge.validTo != null && !asOf.isBefore(edge.validTo!)) return false;
     return true;
+  }
+
+
+  /// Finds up to 3 shortest connection paths between two entities using BFS
+  /// over active edges as of [asOf] (defaulting to current UTC time).
+  Future<List<ConnectionPathDto>> findConnectionPaths(
+    Session session, {
+    required UuidValue fromEntityId,
+    required UuidValue toEntityId,
+    DateTime? asOf,
+    int maxHops = 6,
+    int maxPaths = 3,
+  }) async {
+    final evalTime = (asOf ?? DateTime.now()).toUtc();
+    final allEntities = await CanonicalEntity.db.find(session, limit: 500);
+    final allEdges = await OwnershipEdge.db.find(session, limit: 2000);
+
+    final graphNodes = <String, GraphNode>{};
+    for (final n in allEntities) {
+      if (n.id == null) continue;
+      graphNodes[n.id.toString()] = GraphNode(
+        id: n.id.toString(),
+        name: n.canonicalName,
+        kind: _toDomainKind(n.entityKind),
+        jurisdiction: n.primaryJurisdiction,
+        privacySuppressed: n.privacySuppressed,
+      );
+    }
+
+    final graphEdges = allEdges
+        .map(
+          (e) => GraphEdge(
+            sourceId: e.sourceEntityId.toString(),
+            targetId: e.targetEntityId.toString(),
+            type: _toDomainRelationshipType(e.relationshipType),
+            sharePctMin: e.sharePctMin,
+            sharePctMax: e.sharePctMax,
+            votingPctMin: e.votingPctMin,
+            votingPctMax: e.votingPctMax,
+            controlBasis: e.controlBasis,
+            validFrom: e.validFrom,
+            validTo: e.validTo,
+          ),
+        )
+        .toList();
+
+    final paths = OwnershipGraphEngine.findConnectionPaths(
+      fromEntityId: fromEntityId.toString(),
+      toEntityId: toEntityId.toString(),
+      nodes: graphNodes,
+      edges: graphEdges,
+      asOf: evalTime,
+      maxHops: maxHops,
+      maxPaths: maxPaths,
+    );
+
+    return paths
+        .map(
+          (p) => ConnectionPathDto(
+            fromEntityId: UuidValue.fromString(p.fromEntityId),
+            toEntityId: UuidValue.fromString(p.toEntityId),
+            hopCount: p.hopCount,
+            hops: p.hops
+                .map(
+                  (h) => ConnectionHopDto(
+                    fromEntityId: UuidValue.fromString(h.fromEntityId),
+                    fromEntityName: h.fromEntityName,
+                    fromEntityKind: _toProtocolKind(h.fromEntityKind),
+                    toEntityId: UuidValue.fromString(h.toEntityId),
+                    toEntityName: h.toEntityName,
+                    toEntityKind: _toProtocolKind(h.toEntityKind),
+                    edgeSourceId: UuidValue.fromString(h.edgeSourceId),
+                    edgeTargetId: UuidValue.fromString(h.edgeTargetId),
+                    isForward: h.isForward,
+                    relationshipType:
+                        _toProtocolRelationshipType(h.relationshipType),
+                    relationshipLabel: h.relationshipLabel,
+                    sharePctMin: h.sharePctMin,
+                    sharePctMax: h.sharePctMax,
+                    controlBasis: h.controlBasis,
+                  ),
+                )
+                .toList(),
+          ),
+        )
+        .toList();
+  }
+
+  /// Exports an OpenOwnership Beneficial Ownership Data Standard (BODS) v0.4
+  /// JSON statement array for the transparency graph around [entityId].
+  Future<String?> exportBodsV04Json(
+    Session session, {
+    required UuidValue entityId,
+    DateTime? asOf,
+  }) async {
+    final graph = await getOwnershipGraph(
+      session,
+      entityId: entityId,
+      asOf: asOf,
+    );
+    if (graph == null) return null;
+
+    final containsPii = graph.nodes.any(
+      (n) => n.entityKind == EntityKind.naturalPerson,
+    );
+    if (containsPii) {
+      await _logPiiAccess(
+        session,
+        entityId: entityId,
+        action: 'exportBodsV04Json',
+      );
+    }
+
+    final identsByEntity = <String, List<BodsIdentifierInput>>{};
+    for (final id in graph.identifiers) {
+      identsByEntity.putIfAbsent(id.entityId.toString(), () => []).add(
+            BodsIdentifierInput(
+              scheme: id.scheme.name,
+              value: id.value,
+              country: id.country,
+            ),
+          );
+    }
+
+    final assertionMap = <UuidValue, SourceAssertion>{};
+    for (final edge in graph.edges) {
+      if (!assertionMap.containsKey(edge.sourceAssertionId)) {
+        final a = await SourceAssertion.db.findById(
+          session,
+          edge.sourceAssertionId,
+        );
+        if (a != null) assertionMap[edge.sourceAssertionId] = a;
+      }
+    }
+    for (final id in graph.identifiers) {
+      if (!assertionMap.containsKey(id.sourceAssertionId)) {
+        final a = await SourceAssertion.db.findById(
+          session,
+          id.sourceAssertionId,
+        );
+        if (a != null) assertionMap[id.sourceAssertionId] = a;
+      }
+    }
+
+    final primaryAssertion =
+        assertionMap.values.isNotEmpty ? assertionMap.values.first : null;
+
+    final bodsEntities = graph.nodes
+        .map(
+          (n) => BodsEntityInput(
+            id: n.id.toString(),
+            name: n.canonicalName,
+            kind: _toDomainKind(n.entityKind),
+            jurisdiction: n.primaryJurisdiction,
+            privacySuppressed: n.privacySuppressed,
+            status: n.status,
+            incorporatedAt: n.incorporatedAt,
+            dissolvedAt: n.dissolvedAt,
+            identifiers: identsByEntity[n.id.toString()] ?? const [],
+          ),
+        )
+        .toList();
+
+    final bodsEdges = graph.edges.map((e) {
+      final a = assertionMap[e.sourceAssertionId];
+      return BodsEdgeInput(
+        sourceId: e.sourceEntityId.toString(),
+        targetId: e.targetEntityId.toString(),
+        type: _toDomainRelationshipType(e.relationshipType),
+        sharePctMin: e.sharePctMin,
+        sharePctMax: e.sharePctMax,
+        votingPctMin: e.votingPctMin,
+        votingPctMax: e.votingPctMax,
+        controlBasis: e.controlBasis,
+        validFrom: e.validFrom,
+        validTo: e.validTo,
+        sourceRegistry: a?.sourceRegistry,
+        sourceUrl: a?.sourceUrl,
+        sourceSha256: a?.payloadSha256,
+        observedAt: a?.observedAt,
+      );
+    }).toList();
+
+    return BodsV04Exporter.exportJson(
+      focusEntityId: entityId.toString(),
+      entities: bodsEntities,
+      edges: bodsEdges,
+      generatedAt: DateTime.now().toUtc(),
+      asOf: graph.asOf,
+      primarySourceSha256: primaryAssertion?.payloadSha256,
+      primarySourceRegistry: primaryAssertion?.sourceRegistry,
+    );
   }
 
   /// Exports a structured, provenance-hashed JSON dossier for an entity.
@@ -1176,6 +1408,8 @@ class TransparencyRepository {
         DomainIdentifierScheme.auAcn => IdentifierScheme.auAcn,
         DomainIdentifierScheme.gleifLei => IdentifierScheme.gleifLei,
         DomainIdentifierScheme.ukCrn => IdentifierScheme.ukCrn,
+        DomainIdentifierScheme.usCik => IdentifierScheme.usCik,
+        DomainIdentifierScheme.usEin => IdentifierScheme.usEin,
         DomainIdentifierScheme.other => IdentifierScheme.other,
       };
 

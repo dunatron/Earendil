@@ -283,6 +283,58 @@ class OwnershipDiffAnalysis {
       removedOfficers.isNotEmpty;
 }
 
+
+class ConnectionHop {
+  const ConnectionHop({
+    required this.fromEntityId,
+    required this.fromEntityName,
+    required this.fromEntityKind,
+    required this.toEntityId,
+    required this.toEntityName,
+    required this.toEntityKind,
+    required this.edgeSourceId,
+    required this.edgeTargetId,
+    required this.isForward,
+    required this.relationshipType,
+    required this.relationshipLabel,
+    this.sharePctMin,
+    this.sharePctMax,
+    this.controlBasis,
+  });
+
+  final String fromEntityId;
+  final String fromEntityName;
+  final GraphEntityKind fromEntityKind;
+  final String toEntityId;
+  final String toEntityName;
+  final GraphEntityKind toEntityKind;
+  final String edgeSourceId;
+  final String edgeTargetId;
+
+  /// True when the traversal walks along `edge.sourceId -> edge.targetId`,
+  /// false when walking in reverse (`edge.targetId -> edge.sourceId`).
+  final bool isForward;
+  final GraphRelationshipType relationshipType;
+  final String relationshipLabel;
+  final double? sharePctMin;
+  final double? sharePctMax;
+  final String? controlBasis;
+}
+
+class ConnectionPath {
+  const ConnectionPath({
+    required this.fromEntityId,
+    required this.toEntityId,
+    required this.hops,
+  });
+
+  final String fromEntityId;
+  final String toEntityId;
+  final List<ConnectionHop> hops;
+
+  int get hopCount => hops.length;
+}
+
 abstract final class OwnershipGraphEngine {
   /// Traces upstream owners, UBOs (>= [uboThresholdPct]), officers/directors,
   /// and cycles for a target company.
@@ -670,6 +722,142 @@ abstract final class OwnershipGraphEngine {
         (v - v.roundToDouble()).abs() < 0.05 ? '${v.round()}%' : '${v.toStringAsFixed(1)}%';
     if ((minPct - maxPct).abs() < 0.05) return fmt(maxPct);
     return '${fmt(minPct)}–${fmt(maxPct)}';
+  }
+
+
+  /// Finds up to [maxPaths] shortest connection paths between [fromEntityId]
+  /// and [toEntityId] using BFS over the undirected projection of active edges,
+  /// preserving each hop's true direction, relationship type, and stake band.
+  static List<ConnectionPath> findConnectionPaths({
+    required String fromEntityId,
+    required String toEntityId,
+    required Map<String, GraphNode> nodes,
+    required List<GraphEdge> edges,
+    DateTime? asOf,
+    int maxHops = 6,
+    int maxPaths = 3,
+  }) {
+    if (fromEntityId == toEntityId || maxHops <= 0 || maxPaths <= 0) {
+      return const [];
+    }
+    if (!nodes.containsKey(fromEntityId) || !nodes.containsKey(toEntityId)) {
+      return const [];
+    }
+
+    final activeEdges = edges.where((e) => e.isActiveAt(asOf)).toList();
+    if (activeEdges.isEmpty) return const [];
+
+    // Build undirected adjacency preserving true edge direction.
+    final adjacency = <String, List<({String neighborId, GraphEdge edge, bool isForward})>>{};
+    for (final e in activeEdges) {
+      if (e.sourceId == e.targetId) continue;
+      adjacency
+          .putIfAbsent(e.sourceId, () => [])
+          .add((neighborId: e.targetId, edge: e, isForward: true));
+      adjacency
+          .putIfAbsent(e.targetId, () => [])
+          .add((neighborId: e.sourceId, edge: e, isForward: false));
+    }
+
+    // Prefer ownership edges over officer edges when exploring ties so paths
+    // highlight equity/control chains deterministically.
+    for (final list in adjacency.values) {
+      list.sort((a, b) {
+        final aScore = a.edge.isOwnershipEdge ? 0 : 1;
+        final bScore = b.edge.isOwnershipEdge ? 0 : 1;
+        if (aScore != bScore) return aScore.compareTo(bScore);
+        return a.neighborId.compareTo(b.neighborId);
+      });
+    }
+
+    final results = <ConnectionPath>[];
+    final seenNodeSequences = <String>{};
+    final queue = <({List<String> nodeIds, List<ConnectionHop> hops})>[
+      (nodeIds: [fromEntityId], hops: const []),
+    ];
+
+    var head = 0;
+    while (head < queue.length && results.length < maxPaths) {
+      final current = queue[head++];
+      final lastId = current.nodeIds.last;
+      if (current.hops.length >= maxHops) continue;
+
+      final neighbors = adjacency[lastId];
+      if (neighbors == null) continue;
+
+      final visitedEdgeTargetsThisStep = <String>{};
+      for (final step in neighbors) {
+        final nextId = step.neighborId;
+        if (current.nodeIds.contains(nextId)) continue;
+        // Pick the highest-priority edge per (lastId -> nextId) in BFS expansion
+        // so parallel Shareholder + Director edges don't duplicate the same node path.
+        if (!visitedEdgeTargetsThisStep.add(nextId)) continue;
+
+        final fromNode = nodes[lastId];
+        final toNode = nodes[nextId];
+        final hop = ConnectionHop(
+          fromEntityId: lastId,
+          fromEntityName: fromNode?.displayName ?? lastId,
+          fromEntityKind: fromNode?.kind ?? GraphEntityKind.unknown,
+          toEntityId: nextId,
+          toEntityName: toNode?.displayName ?? nextId,
+          toEntityKind: toNode?.kind ?? GraphEntityKind.unknown,
+          edgeSourceId: step.edge.sourceId,
+          edgeTargetId: step.edge.targetId,
+          isForward: step.isForward,
+          relationshipType: step.edge.type,
+          relationshipLabel: _formatHopLabel(step.edge),
+          sharePctMin: step.edge.sharePctMin ?? step.edge.votingPctMin,
+          sharePctMax: step.edge.sharePctMax ?? step.edge.votingPctMax,
+          controlBasis: step.edge.controlBasis,
+        );
+
+        final nextNodeIds = [...current.nodeIds, nextId];
+        final nextHops = [...current.hops, hop];
+
+        if (nextId == toEntityId) {
+          final seqKey = nextNodeIds.join('>');
+          if (seenNodeSequences.add(seqKey)) {
+            results.add(
+              ConnectionPath(
+                fromEntityId: fromEntityId,
+                toEntityId: toEntityId,
+                hops: nextHops,
+              ),
+            );
+            if (results.length >= maxPaths) break;
+          }
+        } else if (nextHops.length < maxHops) {
+          queue.add((nodeIds: nextNodeIds, hops: nextHops));
+        }
+      }
+    }
+
+    return results;
+  }
+
+  static String _formatHopLabel(GraphEdge edge) {
+    final minPct = edge.sharePctMin ?? edge.votingPctMin;
+    final maxPct = edge.sharePctMax ?? edge.sharePctMin ?? edge.votingPctMax ?? edge.votingPctMin;
+    final pct = (minPct != null && maxPct != null && maxPct > 0)
+        ? _fmtPctRange(minPct, maxPct)
+        : null;
+    return switch (edge.type) {
+      GraphRelationshipType.shareholding =>
+        pct != null ? '$pct shareholder' : 'Shareholder',
+      GraphRelationshipType.votingRights =>
+        pct != null ? '$pct voting rights' : 'Voting rights',
+      GraphRelationshipType.controlRight =>
+        pct != null ? '$pct PSC / control' : (edge.controlBasis ?? 'Control right'),
+      GraphRelationshipType.parentConsolidating =>
+        pct != null ? '$pct parent' : 'Consolidating parent',
+      GraphRelationshipType.ultimateParent =>
+        pct != null ? '$pct ultimate parent' : 'Ultimate parent',
+      GraphRelationshipType.officerDirector =>
+        (edge.controlBasis != null && edge.controlBasis!.trim().isNotEmpty)
+            ? edge.controlBasis!
+            : 'Director / Officer',
+    };
   }
 
   static double _round2(double value) => (value * 100.0).roundToDouble() / 100.0;

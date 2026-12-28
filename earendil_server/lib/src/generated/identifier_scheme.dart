@@ -19,6 +19,8 @@ enum IdentifierScheme implements _is.SerializableModel {
   auAcn,
   gleifLei,
   ukCrn,
+  usCik,
+  usEin,
   other;
 
   static IdentifierScheme fromJson(String name) {
@@ -35,6 +37,10 @@ enum IdentifierScheme implements _is.SerializableModel {
         return IdentifierScheme.gleifLei;
       case 'ukCrn':
         return IdentifierScheme.ukCrn;
+      case 'usCik':
+        return IdentifierScheme.usCik;
+      case 'usEin':
+        return IdentifierScheme.usEin;
       case 'other':
         return IdentifierScheme.other;
       default:

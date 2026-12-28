@@ -36,8 +36,8 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   double _lastViewportHeight = 420.0;
   UuidValue? _fittedForFocusId;
 
-  static const double _nodeWidth = 224;
-  static const double _nodeHeight = 96;
+  static const double _nodeWidth = 238;
+  static const double _nodeHeight = 112;
   static const double _hGap = 28;
   static const double _vGap = 78;
   static const double _padX = 48;
@@ -507,46 +507,64 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    isSuppressed
-                        ? Icons.visibility_off_outlined
-                        : isPerson
-                            ? Icons.person_outline_rounded
-                            : Icons.apartment_rounded,
-                    size: 14,
-                    color: isFocus
-                        ? colors.accent
-                        : isPerson
-                            ? personBorderColor
-                            : colors.textMuted,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1.5),
+                    child: Icon(
+                      isSuppressed
+                          ? Icons.visibility_off_outlined
+                          : isPerson
+                              ? Icons.person_outline_rounded
+                              : Icons.apartment_rounded,
+                      size: 14,
+                      color: isFocus
+                          ? colors.accent
+                          : isPerson
+                              ? personBorderColor
+                              : colors.textMuted,
+                    ),
                   ),
-                  const SizedBox(width: 5),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       node.canonicalName,
-                      maxLines: 1,
+                      softWrap: true,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.text,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
+                        height: 1.22,
                       ),
                     ),
                   ),
                 ],
               ),
-              Text(
-                primaryIdentifier != null
-                    ? '${node.primaryJurisdiction} · ${primaryIdentifier.value}'
-                    : '${node.primaryJurisdiction} · ${isPerson ? 'Natural Person' : 'Corporate'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textMuted,
-                  fontSize: 10,
-                  fontFamily: primaryIdentifier != null ? 'monospace' : null,
-                ),
+              Builder(
+                builder: (_) {
+                  final isSyntheticPerson = primaryIdentifier != null &&
+                      primaryIdentifier.value.toUpperCase().startsWith('SANDBOXPERSON');
+                  final subtitleText = isSyntheticPerson
+                      ? '${node.primaryJurisdiction} · Natural Person (Sandbox)'
+                      : primaryIdentifier != null
+                          ? '${node.primaryJurisdiction} · ${primaryIdentifier.value}'
+                          : '${node.primaryJurisdiction} · ${isPerson ? 'Natural Person' : 'Corporate'}';
+                  return Text(
+                    subtitleText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textMuted,
+                      fontSize: 10,
+                      fontFamily:
+                          (primaryIdentifier != null && !isSyntheticPerson)
+                              ? 'monospace'
+                              : null,
+                    ),
+                  );
+                },
               ),
               Row(
                 children: [
@@ -697,25 +715,45 @@ class _OwnershipEdgePainter extends CustomPainter {
       }
     }
 
-    final pairCount = <String, int>{};
-
+    // Group parallel edges sharing the same (source -> target) direction so
+    // labels like "40%" and "Director" merge into one clean pill ("40% · Director")
+    // and never overlap on the canvas.
+    final groupedByDirectedPair = <String, List<OwnershipEdge>>{};
     for (final edge in edges) {
-      final srcRect = rects[edge.sourceEntityId];
-      final dstRect = rects[edge.targetEntityId];
-      if (srcRect == null || dstRect == null) continue;
+      if (!rects.containsKey(edge.sourceEntityId) ||
+          !rects.containsKey(edge.targetEntityId)) {
+        continue;
+      }
+      final key = '${edge.sourceEntityId}->${edge.targetEntityId}';
+      groupedByDirectedPair.putIfAbsent(key, () => []).add(edge);
+    }
 
-      final pairKey = '${edge.sourceEntityId}->${edge.targetEntityId}';
-      final index = pairCount[pairKey] ?? 0;
-      pairCount[pairKey] = index + 1;
+    for (final entry in groupedByDirectedPair.entries) {
+      final group = entry.value;
+      // Sort so ownership/equity edges come before officerDirector labels.
+      group.sort((a, b) {
+        final aIsOff = a.relationshipType == RelationshipType.officerDirector ? 1 : 0;
+        final bIsOff = b.relationshipType == RelationshipType.officerDirector ? 1 : 0;
+        return aIsOff.compareTo(bIsOff);
+      });
+
+      final edge = group.first;
+      final srcRect = rects[edge.sourceEntityId]!;
+      final dstRect = rects[edge.targetEntityId]!;
+
+      final reverseKey = '${edge.targetEntityId}->${edge.sourceEntityId}';
+      final hasReverse = groupedByDirectedPair.containsKey(reverseKey);
 
       final srcLayer = layerByNode[edge.sourceEntityId] ?? 0;
       final dstLayer = layerByNode[edge.targetEntityId] ?? 0;
       final isBackOrSameLayer = srcLayer >= dstLayer;
-      final isOfficer = edge.relationshipType == RelationshipType.officerDirector;
+      final allOfficers = group.every(
+        (e) => e.relationshipType == RelationshipType.officerDirector,
+      );
 
       final strokeColor = isBackOrSameLayer
           ? cycleColor
-          : isOfficer
+          : allOfficers
               ? accentColor.withValues(alpha: 0.7)
               : edgeColor;
 
@@ -730,7 +768,11 @@ class _OwnershipEdgePainter extends CustomPainter {
       late Offset c2;
       late Offset midLabelPos;
 
-      final offsetShift = index == 0 ? 0.0 : (index.isOdd ? 18.0 : -18.0);
+      final offsetShift = hasReverse
+          ? (edge.sourceEntityId.toString().compareTo(edge.targetEntityId.toString()) < 0
+              ? -24.0
+              : 24.0)
+          : 0.0;
 
       if (srcLayer < dstLayer) {
         start = Offset(srcRect.center.dx + offsetShift, srcRect.bottom);
@@ -786,7 +828,12 @@ class _OwnershipEdgePainter extends CustomPainter {
         ..close();
       canvas.drawPath(arrowPath, Paint()..color = strokeColor);
 
-      final label = _edgeLabel(edge);
+      final labels = <String>[];
+      for (final e in group) {
+        final l = _edgeLabel(e);
+        if (l.isNotEmpty && !labels.contains(l)) labels.add(l);
+      }
+      final label = labels.join(' · ');
       if (label.isNotEmpty) {
         final tp = TextPainter(
           text: TextSpan(
