@@ -6,6 +6,7 @@ import 'package:zylvani_ui/zylvani_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../services/browser_url_sync.dart';
+import '../services/transparency_risk_analyzer.dart';
 import '../services/graph_svg_exporter.dart';
 import '../widgets/dossier_export_dialog.dart';
 import '../widgets/interactive_ownership_graph.dart';
@@ -1446,6 +1447,10 @@ class _TransparencyExplorerScreenState
             ),
             const SizedBox(height: 12),
             _buildSanctionsBanner(colors, dossier.entity.id!),
+            if (graph != null) ...[
+              const SizedBox(height: 10),
+              _buildStructureSignalsCard(colors, dossier, graph),
+            ],
             if (isPerson) ...[
               const SizedBox(height: 12),
               Container(
@@ -1925,7 +1930,7 @@ class _TransparencyExplorerScreenState
                   border: Border.all(color: colors.border),
                 ),
                 child: Text(
-                  '${link.companyName} · ${link.effectiveMaxPct > 0 ? _fmtRange(link.effectiveMinPct, link.effectiveMaxPct) : 'Director'}${link.isUbo ? ' (UBO)' : ''}',
+                  '${link.companyName} · ${link.effectiveMaxPct > 0 ? _fmtRange(link.effectiveMinPct, link.effectiveMaxPct) : (link.roleLabel ?? (link.isDirectorOrOfficer ? 'Officer / Director' : 'Shareholder'))}${link.isUbo ? ' (UBO)' : ''}',
                   style: TextStyle(
                     color: colors.text,
                     fontSize: 11.5,
@@ -2502,10 +2507,11 @@ class _TransparencyExplorerScreenState
           _graphNodeTile(
             colors,
             title: sc.otherEntityName,
-            subtitle: 'Co-director via: ${sc.sharedCompanyNames.join(', ')}',
+            subtitle:
+                '${sc.connectionLabel ?? 'Co-Director'} via: ${sc.sharedCompanyNames.join(', ')}',
             badges: [
               if (sc.privacySuppressed) 'Suppressed',
-              'Co-Director',
+              sc.connectionLabel ?? 'Co-Director',
             ],
             onTap: () => _selectEntity(sc.otherEntityId, hydrateLive: false),
           ),
@@ -2823,6 +2829,137 @@ class _TransparencyExplorerScreenState
       return '${link.jurisdiction} · $role — $detail';
     }
     return '${link.jurisdiction} · $role';
+  }
+
+  Widget _buildStructureSignalsCard(
+    ZylvaniSemanticColors colors,
+    EntityDossierDto dossier,
+    OwnershipGraphDto graph,
+  ) {
+    final report = TransparencyRiskAnalyzer.analyze(
+      dossier: dossier,
+      graph: graph,
+    );
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final positiveColor =
+        isDark ? const Color(0xFF34D399) : const Color(0xFF047857);
+    final cautionColor =
+        isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
+    final ratingColor = switch (report.rating) {
+      TransparencyRating.high => positiveColor,
+      TransparencyRating.moderate => colors.accent,
+      TransparencyRating.limited => cautionColor,
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.analytics_outlined,
+                size: 15,
+                color: ratingColor,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Structure & Transparency Signals',
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: ratingColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: ratingColor.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Text(
+                  report.ratingLabel,
+                  style: TextStyle(
+                    color: ratingColor,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            report.summary,
+            style: TextStyle(
+              color: colors.textMuted,
+              fontSize: 11.5,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final sig in report.signals)
+                Tooltip(
+                  message: sig.detail,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: switch (sig.tone) {
+                        TransparencySignalTone.positive =>
+                          positiveColor.withValues(alpha: 0.10),
+                        TransparencySignalTone.caution =>
+                          cautionColor.withValues(alpha: 0.12),
+                        TransparencySignalTone.neutral => colors.surface,
+                      },
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: switch (sig.tone) {
+                          TransparencySignalTone.positive =>
+                            positiveColor.withValues(alpha: 0.35),
+                          TransparencySignalTone.caution =>
+                            cautionColor.withValues(alpha: 0.45),
+                          TransparencySignalTone.neutral => colors.border,
+                        },
+                      ),
+                    ),
+                    child: Text(
+                      sig.label,
+                      style: TextStyle(
+                        color: switch (sig.tone) {
+                          TransparencySignalTone.positive => positiveColor,
+                          TransparencySignalTone.caution => cautionColor,
+                          TransparencySignalTone.neutral => colors.text,
+                        },
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSanctionsBanner(

@@ -69,7 +69,7 @@ class UsSecEdgarConnector implements RegistryConnector {
 
   @override
   String get statusNotes =>
-      'Live zero-key US SEC EDGAR public company filings, CIK/EIN, Form 4 officers & directors, and Exhibit 21 subsidiaries (US Public Domain).';
+      'Live zero-key US SEC EDGAR public company filings, CIK/EIN, Schedule 13G/13D 5%+ beneficial owners, Form 4 officers & directors, and Exhibit 21 subsidiaries (US Public Domain).';
 
   @override
   Set<DomainIdentifierScheme> get supportedSchemes => {
@@ -240,6 +240,18 @@ class UsSecEdgarConnector implements RegistryConnector {
       form4RawOwners.addAll(form4.rawMetadata);
     }
 
+    final schedule13RawOwners = <Map<String, Object?>>[];
+    if (includeRelationships && parsed.recentSchedule13Filings.isNotEmpty) {
+      final s13 = await _discoverSchedule13Owners(
+        cik10: cik10,
+        companyRecord: parsed.entity,
+        filings: parsed.recentSchedule13Filings,
+      );
+      entities.addAll(s13.owners);
+      relationships.addAll(s13.relationships);
+      schedule13RawOwners.addAll(s13.rawMetadata);
+    }
+
     final summaryPayload = jsonEncode({
       'cik': cik10,
       'name': parsed.entity.canonicalName,
@@ -249,6 +261,9 @@ class UsSecEdgarConnector implements RegistryConnector {
       'subsidiariesFound': subsidiariesFound,
       'form4OfficersFound': form4RawOwners.length,
       'form4Owners': form4RawOwners,
+      'schedule13Checked': true,
+      'schedule13OwnersFound': schedule13RawOwners.length,
+      'schedule13Owners': schedule13RawOwners,
     });
 
     return ConnectorFetchResult(
@@ -277,6 +292,8 @@ class UsSecEdgarConnector implements RegistryConnector {
     DateTime? latest10KFilingDate,
     List<({String accessionNumber, String primaryDocument, DateTime? filingDate})>
         recentForm4Filings,
+    List<({String form, String accessionNumber, String primaryDocument, DateTime? filingDate})>
+        recentSchedule13Filings,
   })? parseSubmissionJson(String body) {
     final Object? decoded;
     try {
@@ -336,7 +353,10 @@ class UsSecEdgarConnector implements RegistryConnector {
     DateTime? latest10KFilingDate;
     final recentForm4Filings =
         <({String accessionNumber, String primaryDocument, DateTime? filingDate})>[];
+    final recentSchedule13Filings =
+        <({String form, String accessionNumber, String primaryDocument, DateTime? filingDate})>[];
     final seenForm4Acc = <String>{};
+    final seenS13Acc = <String>{};
     final filings = decoded['filings'];
     if (filings is Map<String, dynamic>) {
       final recent = filings['recent'];
@@ -346,7 +366,8 @@ class UsSecEdgarConnector implements RegistryConnector {
         final dates = recent['filingDate'];
         final primaryDocs = recent['primaryDocument'];
         if (forms is List && accessions is List) {
-          for (var i = 0; i < forms.length && i < accessions.length; i++) {
+          final scanLimit = forms.length < 400 ? forms.length : 400;
+          for (var i = 0; i < scanLimit && i < accessions.length; i++) {
             final form = forms[i].toString().trim().toUpperCase();
             final acc = accessions[i].toString().trim();
             final filingDate = (dates is List && i < dates.length)
@@ -370,8 +391,25 @@ class UsSecEdgarConnector implements RegistryConnector {
                   filingDate: filingDate,
                 ));
               }
+            } else if (_isSchedule13Form(form) &&
+                recentSchedule13Filings.length < 10 &&
+                acc.isNotEmpty &&
+                seenS13Acc.add(acc)) {
+              final rawDoc = (primaryDocs is List && i < primaryDocs.length)
+                  ? primaryDocs[i].toString().trim()
+                  : '';
+              if (rawDoc.isNotEmpty && rawDoc.toLowerCase().endsWith('.xml')) {
+                recentSchedule13Filings.add((
+                  form: form,
+                  accessionNumber: acc,
+                  primaryDocument: rawDoc,
+                  filingDate: filingDate,
+                ));
+              }
             }
-            if (latest10KAccession != null && recentForm4Filings.length >= 10) {
+            if (latest10KAccession != null &&
+                recentForm4Filings.length >= 10 &&
+                recentSchedule13Filings.length >= 10) {
               break;
             }
           }
@@ -391,6 +429,7 @@ class UsSecEdgarConnector implements RegistryConnector {
       latest10KAccession: latest10KAccession,
       latest10KFilingDate: latest10KFilingDate,
       recentForm4Filings: recentForm4Filings,
+      recentSchedule13Filings: recentSchedule13Filings,
     );
   }
 
@@ -933,6 +972,297 @@ class UsSecEdgarConnector implements RegistryConnector {
 
     return (
       officers: officers,
+      relationships: relationships,
+      rawMetadata: rawMetadata,
+    );
+  }
+
+    static bool _isSchedule13Form(String formUpper) =>
+      formUpper == 'SCHEDULE 13G' ||
+      formUpper == 'SCHEDULE 13G/A' ||
+      formUpper == 'SCHEDULE 13D' ||
+      formUpper == 'SCHEDULE 13D/A' ||
+      formUpper == 'SC 13G' ||
+      formUpper == 'SC 13G/A' ||
+      formUpper == 'SC 13D' ||
+      formUpper == 'SC 13D/A';
+
+  /// Parses structured SEC EDGAR `SCHEDULE 13G` / `SCHEDULE 13D` XML filings
+  /// (mandated by the SEC from late 2024) to extract 5%+ institutional and
+  /// individual beneficial owners with exact ownership percentages when reported.
+  static List<({
+    String submissionType,
+    String? filerCik,
+    String reportingPersonName,
+    String jurisdiction,
+    bool isNaturalPerson,
+    double? classPercent,
+    int? aggregateShares,
+    String? typeOfReportingPerson,
+    DateTime? eventDate,
+  })> parseSchedule13Xml(String xml) {
+    if (xml.trim().isEmpty) return const [];
+    final submissionType =
+        _xmlTag(xml, 'submissionType')?.toUpperCase() ?? 'SCHEDULE 13G';
+    final filerBlock = RegExp(
+      r'<filerCredentials\b[^>]*>(.*?)</filerCredentials>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(xml)?.group(1);
+    final rawFilerCik = filerBlock != null ? _xmlTag(filerBlock, 'cik') : null;
+    final filerCik = (rawFilerCik != null && rawFilerCik.isNotEmpty)
+        ? rawFilerCik.replaceAll(RegExp(r'[^0-9]'), '').padLeft(10, '0')
+        : null;
+
+    final rawEventDate = _xmlTag(xml, 'eventDateRequiresFilingThisStatement') ??
+        _xmlTag(xml, 'dateOfEvent');
+    final eventDate = _parseSecDate(rawEventDate);
+
+    // Match both Schedule 13G (<coverPageHeaderReportingPersonDetails>) and
+    // Schedule 13D (<reportingPersonInfo>) blocks.
+    final blockRegex = RegExp(
+      r'<(?:coverPageHeaderReportingPersonDetails|reportingPersonInfo)\b[^>]*>(.*?)</(?:coverPageHeaderReportingPersonDetails|reportingPersonInfo)>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+
+    final results = <({
+      String submissionType,
+      String? filerCik,
+      String reportingPersonName,
+      String jurisdiction,
+      bool isNaturalPerson,
+      double? classPercent,
+      int? aggregateShares,
+      String? typeOfReportingPerson,
+      DateTime? eventDate,
+    })>[];
+
+    for (final m in blockRegex.allMatches(xml)) {
+      final block = m.group(1) ?? '';
+      final name = _xmlTag(block, 'reportingPersonName') ??
+          _xmlTag(block, 'reportingPersonNameOfPerson');
+      if (name == null || name.isEmpty) continue;
+
+      final pctRaw =
+          _xmlTag(block, 'classPercent') ?? _xmlTag(block, 'percentOfClass');
+      final classPercent = pctRaw != null
+          ? double.tryParse(pctRaw.replaceAll(RegExp(r'[^0-9.]'), ''))
+          : null;
+
+      final sharesRaw = _xmlTag(
+            block,
+            'reportingPersonBeneficiallyOwnedAggregateNumberOfShares',
+          ) ??
+          _xmlTag(block, 'aggregateAmountOwned');
+      final aggregateShares = sharesRaw != null
+          ? int.tryParse(sharesRaw.replaceAll(RegExp(r'[^0-9]'), ''))
+          : null;
+
+      final rawType = _xmlTag(block, 'typeOfReportingPerson') ??
+          _xmlTag(block, 'typeOfReportingPersonCode');
+      final typeUpper = rawType?.trim().toUpperCase();
+      final isNaturalPerson =
+          typeUpper == 'IN' && !_looksCorporateOwnerName(name);
+
+      final rawCit = _xmlTag(block, 'citizenshipOrOrganization') ??
+          _xmlTag(block, 'citizenshipOrPlaceOfOrganization');
+      final jurisdiction = _mapSchedule13Jurisdiction(rawCit);
+
+      results.add((
+        submissionType: submissionType,
+        filerCik: filerCik,
+        reportingPersonName: name,
+        jurisdiction: jurisdiction,
+        isNaturalPerson: isNaturalPerson,
+        classPercent: classPercent,
+        aggregateShares: aggregateShares,
+        typeOfReportingPerson: typeUpper,
+        eventDate: eventDate,
+      ));
+    }
+    return results;
+  }
+
+  static DateTime? _parseSecDate(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final trimmed = raw.trim();
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) return iso.toUtc();
+    final slash = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(trimmed);
+    if (slash != null) {
+      final month = int.tryParse(slash.group(1)!);
+      final day = int.tryParse(slash.group(2)!);
+      final year = int.tryParse(slash.group(3)!);
+      if (month != null && day != null && year != null) {
+        return DateTime.utc(year, month, day);
+      }
+    }
+    return null;
+  }
+
+  static String _mapSchedule13Jurisdiction(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return 'US';
+    final upper = raw.trim().toUpperCase();
+    const usStates = {
+      'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+      'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
+      'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
+      'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
+      'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
+      'DC', 'US', 'USA', 'X1',
+    };
+    if (usStates.contains(upper)) return 'US';
+    if (upper.length == 2 && RegExp(r'^[A-Z]{2}$').hasMatch(upper)) {
+      return upper;
+    }
+    return _mapJurisdictionCode(raw);
+  }
+
+  Future<({
+    List<ConnectorEntityRecord> owners,
+    List<ConnectorRelationshipRecord> relationships,
+    List<Map<String, Object?>> rawMetadata,
+  })> _discoverSchedule13Owners({
+    required String cik10,
+    required ConnectorEntityRecord companyRecord,
+    required List<({
+      String form,
+      String accessionNumber,
+      String primaryDocument,
+      DateTime? filingDate,
+    })> filings,
+  }) async {
+    final cikInt = int.tryParse(cik10);
+    if (cikInt == null) {
+      return (
+        owners: const <ConnectorEntityRecord>[],
+        relationships: const <ConnectorRelationshipRecord>[],
+        rawMetadata: const <Map<String, Object?>>[],
+      );
+    }
+    final companyCik = companyRecord.identifiers.firstWhere(
+      (i) => i.scheme == DomainIdentifierScheme.usCik,
+    );
+
+    final owners = <ConnectorEntityRecord>[];
+    final relationships = <ConnectorRelationshipRecord>[];
+    final rawMetadata = <Map<String, Object?>>[];
+    final resolvedOwnerKeys = <String>{};
+
+    var fetchedCount = 0;
+    for (final filing in filings) {
+      if (fetchedCount >= 6 || owners.length >= 8) break;
+      final accNoDash = filing.accessionNumber.replaceAll('-', '');
+      final rawDocName = filing.primaryDocument.contains('/')
+          ? filing.primaryDocument.split('/').last
+          : filing.primaryDocument;
+      if (rawDocName.isEmpty) continue;
+
+      final xmlUrl = '$archivesBase/$cikInt/$accNoDash/$rawDocName';
+      if (fetchedCount > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+      fetchedCount++;
+
+      final res = await _get(Uri.parse(xmlUrl));
+      if (res == null || res.statusCode != 200 || res.body.trim().isEmpty) {
+        continue;
+      }
+
+      final parsedOwners = parseSchedule13Xml(res.body);
+      for (final owner in parsedOwners) {
+        final normKey = owner.reportingPersonName
+            .toUpperCase()
+            .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        if (normKey.isEmpty || !resolvedOwnerKeys.add(normKey)) continue;
+
+        // Skip exited or sub-threshold positions (e.g. 0% realignment exits).
+        if (owner.classPercent != null && owner.classPercent! < 5.0) {
+          continue;
+        }
+
+        NormalizedIdentifier ownerId;
+        if (parsedOwners.length == 1 &&
+            owner.filerCik != null &&
+            owner.filerCik != cik10) {
+          final cikNorm = IdentifierNormalizer.normalize(
+            country: 'US',
+            scheme: DomainIdentifierScheme.usCik,
+            value: owner.filerCik!,
+          );
+          if (cikNorm.isValid) {
+            ownerId = cikNorm;
+          } else {
+            final shortHash = _sha256('S13:$normKey').substring(0, 12).toUpperCase();
+            ownerId = IdentifierNormalizer.normalize(
+              country: owner.jurisdiction,
+              scheme: DomainIdentifierScheme.other,
+              value: 'SECS13$shortHash',
+            );
+          }
+        } else {
+          final shortHash = _sha256('S13:$normKey').substring(0, 12).toUpperCase();
+          ownerId = IdentifierNormalizer.normalize(
+            country: owner.jurisdiction,
+            scheme: DomainIdentifierScheme.other,
+            value: 'SECS13$shortHash',
+          );
+        }
+
+        final kind = owner.isNaturalPerson
+            ? GraphEntityKind.naturalPerson
+            : GraphEntityKind.corporate;
+        final pct = owner.classPercent;
+        final minPct = pct ?? 5.0;
+        final maxPct = pct ?? 100.0;
+        final pctTag = pct != null ? ' · ${pct.toStringAsFixed(2)}%' : '';
+        final effectiveDate = owner.eventDate ?? filing.filingDate;
+
+        owners.add(
+          ConnectorEntityRecord(
+            canonicalName: owner.reportingPersonName,
+            entityKind: kind,
+            primaryJurisdiction: owner.jurisdiction,
+            status: 'ACTIVE',
+            legalForm: owner.isNaturalPerson
+                ? 'Individual Beneficial Owner (${owner.submissionType})'
+                : 'Institutional Beneficial Owner (${owner.submissionType})',
+            identifiers: [ownerId],
+          ),
+        );
+
+        relationships.add(
+          ConnectorRelationshipRecord(
+            sourceEntityName: owner.reportingPersonName,
+            sourceEntityKind: kind,
+            sourceIdentifier: ownerId,
+            targetIdentifier: companyCik,
+            relationshipType: GraphRelationshipType.shareholding,
+            sharePctMin: minPct,
+            sharePctMax: maxPct,
+            controlBasis:
+                'SEC ${owner.submissionType} (≥5% beneficial owner$pctTag)',
+            validFrom: effectiveDate,
+          ),
+        );
+
+        rawMetadata.add({
+          'submissionType': owner.submissionType,
+          'filerCik': owner.filerCik,
+          'reportingPersonName': owner.reportingPersonName,
+          'jurisdiction': owner.jurisdiction,
+          'classPercent': owner.classPercent,
+          'aggregateShares': owner.aggregateShares,
+          'typeOfReportingPerson': owner.typeOfReportingPerson,
+          'filingUrl': xmlUrl,
+          'eventDate': effectiveDate?.toIso8601String(),
+        });
+      }
+    }
+
+    return (
+      owners: owners,
       relationships: relationships,
       rawMetadata: rawMetadata,
     );

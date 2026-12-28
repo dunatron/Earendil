@@ -1,0 +1,10 @@
+class: WatchlistScreeningResultDto
+fields:
+  totalWatched: int
+  clearCount: int
+  flaggedCount: int
+  totalSanctionsEntries: int
+  sourcesSummary: String
+  licenseId: String
+  checkedAt: DateTime
+  items: List<WatchlistScreeningItemDto>

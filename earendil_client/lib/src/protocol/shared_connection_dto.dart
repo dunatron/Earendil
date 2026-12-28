@@ -23,6 +23,7 @@ abstract class SharedConnectionDto
     required this.privacySuppressed,
     required this.sharedCompanyIds,
     required this.sharedCompanyNames,
+    this.connectionLabel,
   });
 
   factory SharedConnectionDto({
@@ -32,6 +33,7 @@ abstract class SharedConnectionDto
     required bool privacySuppressed,
     required List<_isc.UuidValue> sharedCompanyIds,
     required List<String> sharedCompanyNames,
+    String? connectionLabel,
   }) = _SharedConnectionDtoImpl;
 
   factory SharedConnectionDto.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -52,6 +54,7 @@ abstract class SharedConnectionDto
       sharedCompanyNames: _ipm9jxgq.Protocol().deserialize<List<String>>(
         jsonSerialization['sharedCompanyNames'],
       ),
+      connectionLabel: jsonSerialization['connectionLabel'] as String?,
     );
   }
 
@@ -67,6 +70,8 @@ abstract class SharedConnectionDto
 
   List<String> sharedCompanyNames;
 
+  String? connectionLabel;
+
   /// Returns a shallow copy of this [SharedConnectionDto]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -77,6 +82,7 @@ abstract class SharedConnectionDto
     bool? privacySuppressed,
     List<_isc.UuidValue>? sharedCompanyIds,
     List<String>? sharedCompanyNames,
+    String? connectionLabel,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -90,6 +96,7 @@ abstract class SharedConnectionDto
         valueToJson: (v) => v.toJson(),
       ),
       'sharedCompanyNames': sharedCompanyNames.toJson(),
+      if (connectionLabel != null) 'connectionLabel': connectionLabel,
     };
   }
 
@@ -105,6 +112,7 @@ abstract class SharedConnectionDto
         valueToJson: (v) => v.toJson(),
       ),
       'sharedCompanyNames': sharedCompanyNames.toJson(),
+      if (connectionLabel != null) 'connectionLabel': connectionLabel,
     };
   }
 
@@ -114,6 +122,8 @@ abstract class SharedConnectionDto
   }
 }
 
+class _Undefined {}
+
 class _SharedConnectionDtoImpl extends SharedConnectionDto {
   _SharedConnectionDtoImpl({
     required _isc.UuidValue otherEntityId,
@@ -122,6 +132,7 @@ class _SharedConnectionDtoImpl extends SharedConnectionDto {
     required bool privacySuppressed,
     required List<_isc.UuidValue> sharedCompanyIds,
     required List<String> sharedCompanyNames,
+    String? connectionLabel,
   }) : super._(
          otherEntityId: otherEntityId,
          otherEntityName: otherEntityName,
@@ -129,6 +140,7 @@ class _SharedConnectionDtoImpl extends SharedConnectionDto {
          privacySuppressed: privacySuppressed,
          sharedCompanyIds: sharedCompanyIds,
          sharedCompanyNames: sharedCompanyNames,
+         connectionLabel: connectionLabel,
        );
 
   /// Returns a shallow copy of this [SharedConnectionDto]
@@ -142,6 +154,7 @@ class _SharedConnectionDtoImpl extends SharedConnectionDto {
     bool? privacySuppressed,
     List<_isc.UuidValue>? sharedCompanyIds,
     List<String>? sharedCompanyNames,
+    Object? connectionLabel = _Undefined,
   }) {
     return SharedConnectionDto(
       otherEntityId: otherEntityId ?? this.otherEntityId,
@@ -153,6 +166,9 @@ class _SharedConnectionDtoImpl extends SharedConnectionDto {
       sharedCompanyNames:
           sharedCompanyNames ??
           this.sharedCompanyNames.map((e0) => e0).toList(),
+      connectionLabel: connectionLabel is String?
+          ? connectionLabel
+          : this.connectionLabel,
     );
   }
 }

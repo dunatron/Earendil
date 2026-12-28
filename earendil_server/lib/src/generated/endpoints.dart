@@ -625,6 +625,17 @@ class Endpoints extends _is.EndpointDispatch {
                         entityId: params['entityId'],
                       ),
         ),
+        'screenWatchlist': _is.MethodConnector(
+          name: 'screenWatchlist',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .screenWatchlist(session),
+        ),
         'screenAdHocName': _is.MethodConnector(
           name: 'screenAdHocName',
           params: {

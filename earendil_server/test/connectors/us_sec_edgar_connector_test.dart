@@ -280,5 +280,127 @@ void main() {
         "Patrick O'Brien",
       );
     });
+
+    test('parseSubmissionJson captures recent Schedule 13G/13D XML filings', () {
+      const sampleJson = '''
+{
+  "cik": "320193",
+  "name": "Apple Inc.",
+  "tickers": ["AAPL"],
+  "stateOfIncorporation": "CA",
+  "sicDescription": "ELECTRONIC COMPUTERS",
+  "filings": {
+    "recent": {
+      "form": ["10-K", "SCHEDULE 13G", "SCHEDULE 13G/A", "SC 13G/A"],
+      "accessionNumber": [
+        "0000320193-25-000079",
+        "0002100119-26-000139",
+        "0000102909-26-000630",
+        "0001193125-24-036431"
+      ],
+      "filingDate": ["2025-10-31", "2026-04-29", "2026-03-26", "2024-02-14"],
+      "primaryDocument": [
+        "aapl-20250927.htm",
+        "xslSCHEDULE_13G_X02/primary_doc.xml",
+        "xslSCHEDULE_13G_X02/primary_doc.xml",
+        "d751537dsc13ga.htm"
+      ]
+    }
+  }
+}
+''';
+      final parsed = UsSecEdgarConnector.parseSubmissionJson(sampleJson);
+      expect(parsed, isNotNull);
+      expect(parsed!.recentSchedule13Filings, hasLength(2));
+      expect(parsed.recentSchedule13Filings.first.form, equals('SCHEDULE 13G'));
+      expect(
+        parsed.recentSchedule13Filings.first.accessionNumber,
+        equals('0002100119-26-000139'),
+      );
+    });
+
+    test('parseSchedule13Xml extracts 5%+ institutional owner and handles 0% exit', () {
+      const active13gXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g">
+  <headerData>
+    <submissionType>SCHEDULE 13G</submissionType>
+    <filerInfo><filer><filerCredentials><cik>0002100119</cik></filerCredentials></filer></filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <eventDateRequiresFilingThisStatement>03/31/2026</eventDateRequiresFilingThisStatement>
+    </coverPageHeader>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Vanguard Capital Management</reportingPersonName>
+      <citizenshipOrOrganization>PA</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>1099168953</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <classPercent>7.48</classPercent>
+      <typeOfReportingPerson>IA</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+  </formData>
+</edgarSubmission>
+''';
+      final active = UsSecEdgarConnector.parseSchedule13Xml(active13gXml);
+      expect(active, hasLength(1));
+      expect(active.first.reportingPersonName, equals('Vanguard Capital Management'));
+      expect(active.first.filerCik, equals('0002100119'));
+      expect(active.first.jurisdiction, equals('US'));
+      expect(active.first.isNaturalPerson, isFalse);
+      expect(active.first.classPercent, closeTo(7.48, 0.001));
+      expect(active.first.aggregateShares, equals(1099168953));
+      expect(active.first.eventDate, equals(DateTime.utc(2026, 3, 31)));
+
+      const exit13gaXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g">
+  <headerData>
+    <submissionType>SCHEDULE 13G/A</submissionType>
+    <filerInfo><filer><filerCredentials><cik>0000102909</cik></filerCredentials></filer></filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>The Vanguard Group</reportingPersonName>
+      <citizenshipOrOrganization>PA</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>0</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <classPercent>0</classPercent>
+      <typeOfReportingPerson>IA</typeOfReportingPerson>
+    </coverPageHeaderReportingPersonDetails>
+  </formData>
+</edgarSubmission>
+''';
+      final exited = UsSecEdgarConnector.parseSchedule13Xml(exit13gaXml);
+      expect(exited, hasLength(1));
+      expect(exited.first.classPercent, equals(0.0));
+    });
+
+    test('parseSchedule13Xml extracts Schedule 13D individual beneficial owner', () {
+      const s13dXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D">
+  <headerData>
+    <submissionType>SCHEDULE 13D</submissionType>
+    <filerInfo><filer><filerCredentials><cik>0001234567</cik></filerCredentials></filer></filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader><dateOfEvent>2026-02-15</dateOfEvent></coverPageHeader>
+    <reportingPersons>
+      <reportingPersonInfo>
+        <reportingPersonName>Jane Example</reportingPersonName>
+        <citizenshipOrPlaceOfOrganization>GB</citizenshipOrPlaceOfOrganization>
+        <aggregateAmountOwned>5000000</aggregateAmountOwned>
+        <percentOfClass>9.25</percentOfClass>
+        <typeOfReportingPerson>IN</typeOfReportingPerson>
+      </reportingPersonInfo>
+    </reportingPersons>
+  </formData>
+</edgarSubmission>
+''';
+      final parsed = UsSecEdgarConnector.parseSchedule13Xml(s13dXml);
+      expect(parsed, hasLength(1));
+      expect(parsed.first.isNaturalPerson, isTrue);
+      expect(parsed.first.jurisdiction, equals('GB'));
+      expect(parsed.first.classPercent, closeTo(9.25, 0.001));
+    });
   });
 }

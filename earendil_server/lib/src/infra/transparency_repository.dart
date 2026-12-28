@@ -526,12 +526,34 @@ class TransparencyRepository {
     );
     if (cikRow == null) return;
 
-    // Skip if subsidiaries are already hydrated for this SEC entity.
+    // Skip only when both subsidiaries AND Schedule 13G/13D beneficial owners
+    // have already been checked for this SEC entity.
     final existingChildren = await OwnershipEdge.db.count(
       session,
       where: (t) => t.sourceEntityId.equals(entityId),
     );
-    if (existingChildren > 0) return;
+    if (existingChildren > 0) {
+      final existingS13Edges = await OwnershipEdge.db.count(
+        session,
+        where: (t) =>
+            t.targetEntityId.equals(entityId) &
+            t.relationshipType.equals(RelationshipType.shareholding),
+      );
+      if (existingS13Edges > 0) return;
+
+      final recentSecAssertions = await SourceAssertion.db.find(
+        session,
+        where: (t) => t.sourceRegistry.equals('us_sec_edgar'),
+        orderBy: (t) => t.observedAt.desc(),
+        limit: 50,
+      );
+      final alreadyCheckedS13 = recentSecAssertions.any(
+        (a) =>
+            a.rawPayloadJson.contains('"cik":"${cikRow.value}"') &&
+            a.rawPayloadJson.contains('"schedule13Checked":true'),
+      );
+      if (alreadyCheckedS13) return;
+    }
 
     final normCik = IdentifierNormalizer.normalize(
       country: 'US',
@@ -1174,6 +1196,7 @@ class TransparencyRepository {
             sharedCompanyNames: sc.sharedCompanyIds
                 .map((cid) => nodeMapById[cid]?.canonicalName ?? cid)
                 .toList(),
+            connectionLabel: sc.connectionLabel,
           ),
         );
       }
@@ -1543,6 +1566,106 @@ class TransparencyRepository {
       isClear: matches.isEmpty,
       matches: matches,
       sourcesSummary: meta.sourcesSummary,
+    );
+  }
+
+
+  /// Batch-screens every entity currently on the PostgreSQL watchlist against
+  /// the unified 3-list global sanctions engine (US OFAC SDN + UN + UK OFSI).
+  Future<WatchlistScreeningResultDto> screenWatchlist(
+    Session session, {
+    required UsOfacSdnConnector ofacConnector,
+    UnSanctionsConnector? unConnector,
+    UkOfsiSanctionsConnector? ukOfsiConnector,
+  }) async {
+    final indexes = await Future.wait([
+      ofacConnector.getIndex(),
+      if (unConnector != null) unConnector.getIndex(),
+      if (ukOfsiConnector != null) ukOfsiConnector.getIndex(),
+    ]);
+    final ofacIndex = indexes.first;
+    final unIndex = unConnector != null ? indexes[1] : null;
+    final ukIndex = ukOfsiConnector != null
+        ? indexes[unConnector != null ? 2 : 1]
+        : null;
+
+    final watchlistEntries = await WatchlistEntry.db.find(
+      session,
+      orderBy: (t) => t.createdAt.desc(),
+    );
+
+    final items = <WatchlistScreeningItemDto>[];
+    var clearCount = 0;
+    var flaggedCount = 0;
+
+    for (final entry in watchlistEntries) {
+      final entity = await CanonicalEntity.db.findById(session, entry.entityId);
+      if (entity == null || entity.id == null) continue;
+
+      if (entity.privacySuppressed) {
+        clearCount++;
+        items.add(
+          WatchlistScreeningItemDto(
+            entityId: entity.id!,
+            canonicalName: entity.canonicalName,
+            isClear: true,
+            matchCount: 0,
+          ),
+        );
+        continue;
+      }
+
+      final hits = SanctionsScreeningEngine.screenNameAcrossIndexes(
+        indexes: indexes,
+        queryName: entity.canonicalName,
+        entityId: entity.id?.toString(),
+        isNaturalPerson: entity.entityKind == EntityKind.naturalPerson,
+        allowDistinctiveSingleToken: false,
+        maxMatches: 5,
+      );
+
+      if (hits.isEmpty) {
+        clearCount++;
+        items.add(
+          WatchlistScreeningItemDto(
+            entityId: entity.id!,
+            canonicalName: entity.canonicalName,
+            isClear: true,
+            matchCount: 0,
+          ),
+        );
+      } else {
+        flaggedCount++;
+        final top = hits.first;
+        items.add(
+          WatchlistScreeningItemDto(
+            entityId: entity.id!,
+            canonicalName: entity.canonicalName,
+            isClear: false,
+            matchCount: hits.length,
+            topMatchSummary: '${top.sdnName} (${top.sourceList} · ${top.program})',
+            topConfidence: top.confidence,
+          ),
+        );
+      }
+    }
+
+    final meta = _summarizeSanctionsIndexes(
+      ofacIndex: ofacIndex,
+      unIndex: unIndex,
+      ukIndex: ukIndex,
+      ofacLicense: ofacConnector.licenseId,
+    );
+
+    return WatchlistScreeningResultDto(
+      totalWatched: items.length,
+      clearCount: clearCount,
+      flaggedCount: flaggedCount,
+      totalSanctionsEntries: meta.totalEntries,
+      sourcesSummary: meta.sourcesSummary,
+      licenseId: meta.licenseId,
+      checkedAt: DateTime.now().toUtc(),
+      items: items,
     );
   }
 
