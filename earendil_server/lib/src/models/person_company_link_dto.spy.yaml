@@ -7,3 +7,5 @@ fields:
   effectiveMinPct: double
   effectiveMaxPct: double
   isUbo: bool
+  roleLabel: String?
+  roleDetail: String?

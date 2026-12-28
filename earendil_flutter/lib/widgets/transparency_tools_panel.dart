@@ -1,7 +1,11 @@
 import 'package:earendil_client/earendil_client.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'dart:convert';
+
 import 'package:zylvani_ui/zylvani_ui.dart';
+
+import '../services/browser_file_download.dart';
 
 /// Compact 5-tab investigator workspace for:
 /// 1. PostgreSQL-backed Watchlist with editable investigator notes
@@ -53,6 +57,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
   SanctionsScreeningResultDto? _sanctionsResult;
   String? _sanctionsError;
   bool _isScreeningSanctions = false;
+  String? _sanctionsExportFeedback;
 
   // Connection finder state
   List<CanonicalEntity> _pickerEntities = const [];
@@ -741,6 +746,50 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
     }
   }
 
+  void _exportSanctionsReportJson(SanctionsScreeningResultDto result) {
+    final payload = const JsonEncoder.withIndent('  ').convert({
+      'query': result.queryLabel,
+      'checkedAt': result.checkedAt.toUtc().toIso8601String(),
+      'isClear': result.isClear,
+      'screenedEntitiesCount': result.screenedEntitiesCount,
+      'totalListEntries': result.totalSdnEntries,
+      'sourcesSummary': result.sourcesSummary,
+      'listSha256': result.listSha256,
+      'licenseId': result.licenseId,
+      'matchCount': result.matches.length,
+      'matches': [
+        for (final m in result.matches)
+          {
+            'sourceList': m.sourceList ?? 'US OFAC SDN',
+            'uid': m.sdnUid,
+            'name': m.sdnName,
+            'type': m.sdnType,
+            'program': m.program,
+            'matchType': m.matchType,
+            'confidence': m.confidence,
+            'matchedEntityName': m.matchedEntityName,
+            if (m.remarks != null) 'remarks': m.remarks,
+          },
+      ],
+    });
+    final slug = result.queryLabel
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final filename = 'sanctions-report-${slug.isEmpty ? 'query' : slug}.json';
+    final downloaded = downloadTextFile(
+      filename: filename,
+      content: payload,
+      mimeType: 'application/json;charset=utf-8',
+    );
+    setState(() {
+      _sanctionsExportFeedback = downloaded ? 'Report saved' : 'Exported';
+    });
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _sanctionsExportFeedback = null);
+    });
+  }
+
   Widget _buildSanctionsCheckTab(ZylvaniSemanticColors colors) {
     final result = _sanctionsResult;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -750,7 +799,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Screen any company or natural-person name live against both the US Treasury OFAC SDN list and the UN Security Council Consolidated Sanctions List (Public Domain, SHA-256 verified, 24h in-memory indexes).',
+          'Screen any company or natural-person name live against three official sanctions lists in one pass: US Treasury OFAC SDN, UN Security Council Consolidated, and UK HM Treasury OFSI / FCDO (SHA-256 verified, 24h in-memory indexes).',
           style: TextStyle(color: colors.textMuted, fontSize: 12.5, height: 1.4),
         ),
         const SizedBox(height: 10),
@@ -769,8 +818,8 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
             ),
             for (final sample in const [
               ('Apple Inc. (Clear)', 'Apple Inc.'),
-              ('SBERBANK (OFAC)', 'SBERBANK'),
-              ('Butembo Airlines (UN)', 'Butembo Airlines'),
+              ('SBERBANK (OFAC + UK)', 'SBERBANK'),
+              ('Butembo Airlines (UN + OFAC)', 'Butembo Airlines'),
               ('PDVSA (OFAC)', 'PDVSA'),
             ])
               InkWell(
@@ -858,7 +907,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                       ),
                     const SizedBox(width: 6),
                     Text(
-                      _isScreeningSanctions ? 'Screening…' : 'Screen OFAC + UN',
+                      _isScreeningSanctions ? 'Screening…' : 'Screen OFAC + UN + UK OFSI',
                       style: TextStyle(
                         color: (Theme.of(context).brightness == Brightness.dark ? colors.bg : Colors.white),
                         fontSize: 12.5,
@@ -892,28 +941,81 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
               ),
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Wrap(
                   spacing: 8,
-                  runSpacing: 4,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Icon(
-                      result.isClear
-                          ? Icons.verified_user_rounded
-                          : Icons.warning_amber_rounded,
-                      size: 17,
-                      color: result.isClear ? colors.success : dangerTint,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          result.isClear
+                              ? Icons.verified_user_rounded
+                              : Icons.warning_amber_rounded,
+                          size: 17,
+                          color: result.isClear ? colors.success : dangerTint,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            result.isClear
+                                ? 'OFAC + UN + UK OFSI: Clear for "${result.queryLabel}"'
+                                : 'OFAC + UN + UK OFSI: ${result.matches.length} match${result.matches.length == 1 ? '' : 'es'} for "${result.queryLabel}"',
+                            style: TextStyle(
+                              color: result.isClear ? colors.success : dangerTint,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      result.isClear
-                          ? 'OFAC + UN Sanctions: Clear for "${result.queryLabel}"'
-                          : 'OFAC + UN Sanctions: ${result.matches.length} match${result.matches.length == 1 ? '' : 'es'} for "${result.queryLabel}"',
-                      style: TextStyle(
-                        color: result.isClear ? colors.success : dangerTint,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
+                    InkWell(
+                      onTap: () => _exportSanctionsReportJson(result),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _sanctionsExportFeedback != null
+                                ? colors.success
+                                : colors.border,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _sanctionsExportFeedback != null
+                                  ? Icons.check_rounded
+                                  : Icons.download_rounded,
+                              size: 13,
+                              color: _sanctionsExportFeedback != null
+                                  ? colors.success
+                                  : colors.text,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _sanctionsExportFeedback ?? 'Export Report (JSON)',
+                              style: TextStyle(
+                                color: _sanctionsExportFeedback != null
+                                    ? colors.success
+                                    : colors.text,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -925,8 +1027,9 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                 ),
                 if (result.matches.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  for (final m in result.matches.take(6))
+                  for (final m in result.matches.take(9))
                     Container(
+                      width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.all(9),
                       decoration: BoxDecoration(
@@ -958,7 +1061,9 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                                 decoration: BoxDecoration(
                                   color: (m.sourceList == 'UN Consolidated'
                                           ? colors.accent
-                                          : dangerTint)
+                                          : (m.sourceList == 'UK OFSI'
+                                              ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF59E0B) : const Color(0xFFB45309))
+                                              : dangerTint))
                                       .withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
@@ -967,7 +1072,9 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                                   style: TextStyle(
                                     color: m.sourceList == 'UN Consolidated'
                                         ? colors.accent
-                                        : dangerTint,
+                                        : (m.sourceList == 'UK OFSI'
+                                            ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF59E0B) : const Color(0xFFB45309))
+                                            : dangerTint),
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
                                   ),

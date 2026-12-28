@@ -664,10 +664,40 @@ class SanctionsScreeningEngine {
       if (c != 0) return c;
       return a.sdnName.compareTo(b.sdnName);
     });
-    if (combined.length > maxMatches) {
+    if (combined.length <= maxMatches) {
+      return combined;
+    }
+    // Preserve balanced multi-list coverage when multiple lists return hits.
+    final byList = <String, List<SanctionsMatchRecord>>{};
+    for (final h in combined) {
+      (byList[h.sourceList] ??= <SanctionsMatchRecord>[]).add(h);
+    }
+    if (byList.length <= 1) {
       return combined.sublist(0, maxMatches);
     }
-    return combined;
+    final balanced = <SanctionsMatchRecord>[];
+    final cursors = <String, int>{for (final k in byList.keys) k: 0};
+    final listOrder = byList.keys.toList();
+    while (balanced.length < maxMatches) {
+      var progressed = false;
+      for (final listName in listOrder) {
+        if (balanced.length >= maxMatches) break;
+        final items = byList[listName]!;
+        final idx = cursors[listName]!;
+        if (idx < items.length) {
+          balanced.add(items[idx]);
+          cursors[listName] = idx + 1;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+    balanced.sort((a, b) {
+      final c = b.confidence.compareTo(a.confidence);
+      if (c != 0) return c;
+      return a.sdnName.compareTo(b.sdnName);
+    });
+    return balanced;
   }
 
   static void _extractUnBlock({
@@ -770,5 +800,193 @@ class SanctionsScreeningEngine {
         .replaceAll('&quot;', '"')
         .replaceAll('&apos;', "'")
         .replaceAll('&#39;', "'");
+  }
+
+  /// Parses the official UK Government Sanctions List XML (OFSI / FCDO,
+  /// `UK-Sanctions-List.xml`, UK OGL v3.0) into normalized [OfacSdnEntry] rows
+  /// covering Entities, Individuals, and Ships plus their aliases.
+  ///
+  /// Uses linear `indexOf` scanning rather than dotAll RegExp over the full
+  /// document so a 22 MB live UK XML feed indexes in ~150-250ms.
+  static List<OfacSdnEntry> parseUkOfsiXmlEntries(String xmlText) {
+    final entries = <OfacSdnEntry>[];
+    if (xmlText.trim().isEmpty) return entries;
+
+    const openTag = '<Designation>';
+    const closeTag = '</Designation>';
+    var pos = 0;
+    while (true) {
+      final start = xmlText.indexOf(openTag, pos);
+      if (start == -1) break;
+      final end = xmlText.indexOf(closeTag, start + openTag.length);
+      if (end == -1) break;
+      final block = xmlText.substring(start + openTag.length, end);
+      _extractUkDesignationBlock(block: block, out: entries);
+      pos = end + closeTag.length;
+    }
+
+    return entries;
+  }
+
+  /// Convenience builder returning a searchable [OfacSdnIndex] for the UK
+  /// HM Treasury OFSI / FCDO Consolidated Sanctions List.
+  static OfacSdnIndex buildUkOfsiIndex({
+    required String xmlText,
+    required String listSha256,
+    required String sourceUrl,
+    DateTime? loadedAt,
+  }) {
+    return OfacSdnIndex(
+      entries: parseUkOfsiXmlEntries(xmlText),
+      listSha256: listSha256,
+      loadedAt: (loadedAt ?? DateTime.now()).toUtc(),
+      sourceUrl: sourceUrl,
+      sourceList: 'UK OFSI',
+    );
+  }
+
+  static void _extractUkDesignationBlock({
+    required String block,
+    required List<OfacSdnEntry> out,
+  }) {
+    final uniqueId = _extractSimpleTag(block, 'UniqueID') ?? '';
+    final ofsiGroupId = _extractSimpleTag(block, 'OFSIGroupID') ?? '';
+    final uid = uniqueId.isNotEmpty
+        ? 'UK-$uniqueId'
+        : (ofsiGroupId.isNotEmpty ? 'UK-OFSI-$ofsiGroupId' : '');
+    if (uid.isEmpty) return;
+
+    final kindRaw = (_extractSimpleTag(block, 'IndividualEntityShip') ?? '')
+        .toLowerCase();
+    final sdnType = switch (kindRaw) {
+      'individual' => 'individual',
+      'ship' => 'vessel',
+      _ => 'entity',
+    };
+
+    final regimeRaw = _extractSimpleTag(block, 'RegimeName') ?? '';
+    final program = _formatUkRegime(regimeRaw);
+    final sanctionsImposed = _extractSimpleTag(block, 'SanctionsImposed');
+    final remarkParts = <String>[
+      if (ofsiGroupId.isNotEmpty) 'OFSI Group ID: $ofsiGroupId',
+      if (sanctionsImposed != null && sanctionsImposed.isNotEmpty)
+        sanctionsImposed,
+    ];
+    final joinedRemarks = remarkParts.isEmpty ? null : remarkParts.join(' · ');
+    final remarks = joinedRemarks == null
+        ? null
+        : (joinedRemarks.length > 240
+            ? '${joinedRemarks.substring(0, 237)}…'
+            : joinedRemarks);
+
+    final namesStart = block.indexOf('<Names>');
+    final namesEnd = namesStart == -1 ? -1 : block.indexOf('</Names>', namesStart);
+    if (namesStart == -1 || namesEnd == -1) return;
+    final namesBlock = block.substring(namesStart + 7, namesEnd);
+
+    String? primaryName;
+    final aliases = <String>[];
+    var nPos = 0;
+    while (true) {
+      final ns = namesBlock.indexOf('<Name>', nPos);
+      if (ns == -1) break;
+      final ne = namesBlock.indexOf('</Name>', ns + 6);
+      if (ne == -1) break;
+      final nb = namesBlock.substring(ns + 6, ne);
+      nPos = ne + 7;
+
+      final parts = <String>[];
+      for (final tag in const [
+        'Name1',
+        'Name2',
+        'Name3',
+        'Name4',
+        'Name5',
+        'Name6',
+      ]) {
+        final v = _extractSimpleTag(nb, tag);
+        if (v != null && v.isNotEmpty) parts.add(v);
+      }
+      final fullName = parts.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (fullName.length < 2) continue;
+
+      final nameType = (_extractSimpleTag(nb, 'NameType') ?? '').toLowerCase();
+      if (primaryName == null && nameType.contains('primary')) {
+        primaryName = fullName;
+      } else {
+        aliases.add(fullName);
+      }
+    }
+
+    if (primaryName == null) {
+      if (aliases.isEmpty) return;
+      primaryName = aliases.removeAt(0);
+    }
+
+    void addCandidate(String candidateName, {String? candidateUid, String? note}) {
+      final rawNorm = normalizeRaw(candidateName);
+      final tokens = extractCoreTokens(candidateName);
+      if (rawNorm.isEmpty || tokens.isEmpty) return;
+      final sorted = tokens.toList()..sort();
+      out.add(
+        OfacSdnEntry(
+          uid: candidateUid ?? uid,
+          sdnName: candidateName,
+          sdnType: sdnType,
+          program: program,
+          rawNormalized: rawNorm,
+          coreNormalized: sorted.join(' '),
+          coreTokens: tokens,
+          remarks: note ?? remarks,
+          sourceList: 'UK OFSI',
+        ),
+      );
+    }
+
+    addCandidate(primaryName);
+    final seenAliases = <String>{primaryName.toUpperCase()};
+    var aliasIdx = 0;
+    for (final alias in aliases) {
+      if (alias.length < 3 || !seenAliases.add(alias.toUpperCase())) continue;
+      aliasIdx++;
+      addCandidate(
+        alias,
+        candidateUid: '$uid#alias-$aliasIdx',
+        note: 'Alias of $primaryName${remarks != null ? ' · $remarks' : ''}',
+      );
+    }
+  }
+
+  static String? _extractSimpleTag(String block, String tag) {
+    final open = '<$tag>';
+    final close = '</$tag>';
+    final s = block.indexOf(open);
+    if (s == -1) return null;
+    final e = block.indexOf(close, s + open.length);
+    if (e == -1) return null;
+    final decoded = _decodeXmlEntities(block.substring(s + open.length, e))
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return decoded.isEmpty ? null : decoded;
+  }
+
+  static String _formatUkRegime(String raw) {
+    if (raw.isEmpty) return 'UK-SANCTIONS';
+    var cleaned = raw
+        .replaceFirst(RegExp(r'^The\s+', caseSensitive: false), '')
+        .replaceAll(
+          RegExp(r'\s*\(Sanctions\).*$', caseSensitive: false),
+          '',
+        )
+        .replaceAll(
+          RegExp(r'\s*Regulations\s*20\d\d.*$', caseSensitive: false),
+          '',
+        )
+        .trim();
+    if (cleaned.isEmpty) return 'UK-SANCTIONS';
+    if (cleaned.length > 36) {
+      cleaned = cleaned.substring(0, 36).trim();
+    }
+    return 'UK-${cleaned.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '-').replaceAll(RegExp(r'^-+|-$'), '')}';
   }
 }

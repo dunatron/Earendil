@@ -1488,13 +1488,15 @@ class _TransparencyExplorerScreenState
                 _graphNodeTile(
                   colors,
                   title: link.companyName,
-                  subtitle:
-                      '${link.jurisdiction} · ${link.isDirectorOrOfficer ? 'Director / Officer' : 'Shareholder'}',
+                  subtitle: _formatPersonLinkSubtitle(link),
                   badges: [
                     if (link.effectiveMaxPct > 0)
                       _fmtRange(link.effectiveMinPct, link.effectiveMaxPct),
                     if (link.isUbo) 'UBO ≥25%',
-                    if (link.isDirectorOrOfficer) 'Director',
+                    if (link.roleLabel != null && link.roleLabel!.isNotEmpty)
+                      link.roleLabel!
+                    else if (link.isDirectorOrOfficer)
+                      'Officer / Director',
                   ],
                   onTap: () => _selectEntity(link.companyId, hydrateLive: false),
                 ),
@@ -2041,12 +2043,15 @@ class _TransparencyExplorerScreenState
             _graphNodeTile(
               colors,
               title: link.companyName,
-              subtitle:
-                  '${link.jurisdiction} · ${link.isDirectorOrOfficer ? 'Director / Officer' : 'Shareholder'}',
+              subtitle: _formatPersonLinkSubtitle(link),
               badges: [
                 if (link.effectiveMaxPct > 0)
                   _fmtRange(link.effectiveMinPct, link.effectiveMaxPct),
                 if (link.isUbo) 'UBO ≥25%',
+                if (link.roleLabel != null && link.roleLabel!.isNotEmpty)
+                  link.roleLabel!
+                else if (link.isDirectorOrOfficer)
+                  'Officer / Director',
               ],
               onTap: () => _selectEntity(link.companyId, hydrateLive: false),
             ),
@@ -2808,6 +2813,18 @@ class _TransparencyExplorerScreenState
     );
   }
 
+  static String _formatPersonLinkSubtitle(PersonCompanyLinkDto link) {
+    final role = link.roleLabel ??
+        (link.isDirectorOrOfficer ? 'Director / Officer' : 'Shareholder');
+    final detail = link.roleDetail?.trim();
+    if (detail != null &&
+        detail.isNotEmpty &&
+        detail.toLowerCase() != role.toLowerCase()) {
+      return '${link.jurisdiction} · $role — $detail';
+    }
+    return '${link.jurisdiction} · $role';
+  }
+
   Widget _buildSanctionsBanner(
     ZylvaniSemanticColors colors,
     UuidValue entityId,
@@ -2838,7 +2855,7 @@ class _TransparencyExplorerScreenState
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Screening graph entities against live US OFAC SDN + UN Consolidated…',
+                'Screening graph entities against live US OFAC SDN + UN Consolidated + UK OFSI…',
                 style: TextStyle(color: colors.textMuted, fontSize: 12),
               ),
             ),
@@ -2911,8 +2928,8 @@ class _TransparencyExplorerScreenState
               Expanded(
                 child: Text(
                   result.isClear
-                      ? 'Sanctions Clear (OFAC + UN) · ${result.screenedEntitiesCount} graph entit${result.screenedEntitiesCount == 1 ? 'y' : 'ies'} screened against ${result.totalSdnEntries} live entries'
-                      : 'Sanctions Alert (OFAC + UN): ${result.matches.length} potential match${result.matches.length == 1 ? '' : 'es'} across ${result.screenedEntitiesCount} graph entities',
+                      ? 'Sanctions Clear (OFAC + UN + UK OFSI) · ${result.screenedEntitiesCount} graph entit${result.screenedEntitiesCount == 1 ? 'y' : 'ies'} screened against ${result.totalSdnEntries} live entries'
+                      : 'Sanctions Alert (OFAC + UN + UK OFSI): ${result.matches.length} potential match${result.matches.length == 1 ? '' : 'es'} across ${result.screenedEntitiesCount} graph entities',
                   style: TextStyle(
                     color: tint,
                     fontSize: 12,
@@ -2939,7 +2956,7 @@ class _TransparencyExplorerScreenState
           ),
           const SizedBox(height: 3),
           Text(
-            '${result.sourcesSummary ?? 'US OFAC SDN + UN Consolidated'} · SHA-256: $shortSha…',
+            '${result.sourcesSummary ?? 'US OFAC SDN + UN Consolidated + UK OFSI'} · SHA-256: $shortSha…',
             style: TextStyle(color: colors.textMuted, fontSize: 11),
           ),
           if (result.matches.isNotEmpty) ...[

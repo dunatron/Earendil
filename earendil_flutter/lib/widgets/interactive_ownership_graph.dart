@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:zylvani_ui/zylvani_ui.dart';
 
 import '../services/browser_file_download.dart';
+import '../services/graph_csv_exporter.dart';
 import '../services/graph_svg_exporter.dart';
 
 /// Interactive pan/zoom layered directed graph for Earendil company & people
@@ -43,6 +44,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   GraphEdgeFilter _edgeFilter = GraphEdgeFilter.all;
   UuidValue? _hoveredNodeId;
   String? _svgExportFeedback;
+  String? _csvExportFeedback;
   final TextEditingController _nodeSearchController = TextEditingController();
   String _nodeSearchQuery = '';
   String? _selectedJurisdiction;
@@ -143,6 +145,30 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     setState(() {
       _edgeFilter = next;
       _fittedForFocusId = null;
+    });
+  }
+
+  void _exportGraphCsv(List<OwnershipEdge> visibleEdges) {
+    final csv = GraphCsvExporter.exportCsv(
+      graph: widget.graph,
+      visibleEdges: visibleEdges,
+    );
+    final filename = GraphCsvExporter.suggestedFilename(
+      widget.graph.focusEntity.canonicalName,
+    );
+    final downloaded = downloadTextFile(
+      filename: filename,
+      content: csv,
+      mimeType: 'text/csv;charset=utf-8',
+    );
+    if (!downloaded) {
+      Clipboard.setData(ClipboardData(text: csv));
+    }
+    setState(() {
+      _csvExportFeedback = downloaded ? 'CSV saved' : 'CSV copied';
+    });
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _csvExportFeedback = null);
     });
   }
 
@@ -581,6 +607,52 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
                           ),
                         ),
                       ),
+                    InkWell(
+                      onTap: () => _exportGraphCsv(visibleEdges),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _csvExportFeedback != null
+                              ? colors.success.withValues(alpha: 0.14)
+                              : colors.bg,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _csvExportFeedback != null
+                                ? colors.success
+                                : colors.border,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _csvExportFeedback != null
+                                  ? Icons.check_rounded
+                                  : Icons.table_view_rounded,
+                              size: 13,
+                              color: _csvExportFeedback != null
+                                  ? colors.success
+                                  : colors.text,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _csvExportFeedback ?? 'Export CSV',
+                              style: TextStyle(
+                                color: _csvExportFeedback != null
+                                    ? colors.success
+                                    : colors.text,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                     InkWell(
                       onTap: () => _exportVectorSvg(isDark),
                       borderRadius: BorderRadius.circular(6),

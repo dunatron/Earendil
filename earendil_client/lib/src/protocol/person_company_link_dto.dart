@@ -22,6 +22,8 @@ abstract class PersonCompanyLinkDto
     required this.effectiveMinPct,
     required this.effectiveMaxPct,
     required this.isUbo,
+    this.roleLabel,
+    this.roleDetail,
   });
 
   factory PersonCompanyLinkDto({
@@ -32,6 +34,8 @@ abstract class PersonCompanyLinkDto
     required double effectiveMinPct,
     required double effectiveMaxPct,
     required bool isUbo,
+    String? roleLabel,
+    String? roleDetail,
   }) = _PersonCompanyLinkDtoImpl;
 
   factory PersonCompanyLinkDto.fromJson(
@@ -49,6 +53,8 @@ abstract class PersonCompanyLinkDto
       effectiveMinPct: (jsonSerialization['effectiveMinPct'] as num).toDouble(),
       effectiveMaxPct: (jsonSerialization['effectiveMaxPct'] as num).toDouble(),
       isUbo: _isc.BoolJsonExtension.fromJson(jsonSerialization['isUbo']),
+      roleLabel: jsonSerialization['roleLabel'] as String?,
+      roleDetail: jsonSerialization['roleDetail'] as String?,
     );
   }
 
@@ -66,6 +72,10 @@ abstract class PersonCompanyLinkDto
 
   bool isUbo;
 
+  String? roleLabel;
+
+  String? roleDetail;
+
   /// Returns a shallow copy of this [PersonCompanyLinkDto]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -77,6 +87,8 @@ abstract class PersonCompanyLinkDto
     double? effectiveMinPct,
     double? effectiveMaxPct,
     bool? isUbo,
+    String? roleLabel,
+    String? roleDetail,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -89,6 +101,8 @@ abstract class PersonCompanyLinkDto
       'effectiveMinPct': effectiveMinPct,
       'effectiveMaxPct': effectiveMaxPct,
       'isUbo': isUbo,
+      if (roleLabel != null) 'roleLabel': roleLabel,
+      if (roleDetail != null) 'roleDetail': roleDetail,
     };
   }
 
@@ -103,6 +117,8 @@ abstract class PersonCompanyLinkDto
       'effectiveMinPct': effectiveMinPct,
       'effectiveMaxPct': effectiveMaxPct,
       'isUbo': isUbo,
+      if (roleLabel != null) 'roleLabel': roleLabel,
+      if (roleDetail != null) 'roleDetail': roleDetail,
     };
   }
 
@@ -111,6 +127,8 @@ abstract class PersonCompanyLinkDto
     return _isc.SerializationManager.encode(this);
   }
 }
+
+class _Undefined {}
 
 class _PersonCompanyLinkDtoImpl extends PersonCompanyLinkDto {
   _PersonCompanyLinkDtoImpl({
@@ -121,6 +139,8 @@ class _PersonCompanyLinkDtoImpl extends PersonCompanyLinkDto {
     required double effectiveMinPct,
     required double effectiveMaxPct,
     required bool isUbo,
+    String? roleLabel,
+    String? roleDetail,
   }) : super._(
          companyId: companyId,
          companyName: companyName,
@@ -129,6 +149,8 @@ class _PersonCompanyLinkDtoImpl extends PersonCompanyLinkDto {
          effectiveMinPct: effectiveMinPct,
          effectiveMaxPct: effectiveMaxPct,
          isUbo: isUbo,
+         roleLabel: roleLabel,
+         roleDetail: roleDetail,
        );
 
   /// Returns a shallow copy of this [PersonCompanyLinkDto]
@@ -143,6 +165,8 @@ class _PersonCompanyLinkDtoImpl extends PersonCompanyLinkDto {
     double? effectiveMinPct,
     double? effectiveMaxPct,
     bool? isUbo,
+    Object? roleLabel = _Undefined,
+    Object? roleDetail = _Undefined,
   }) {
     return PersonCompanyLinkDto(
       companyId: companyId ?? this.companyId,
@@ -152,6 +176,8 @@ class _PersonCompanyLinkDtoImpl extends PersonCompanyLinkDto {
       effectiveMinPct: effectiveMinPct ?? this.effectiveMinPct,
       effectiveMaxPct: effectiveMaxPct ?? this.effectiveMaxPct,
       isUbo: isUbo ?? this.isUbo,
+      roleLabel: roleLabel is String? ? roleLabel : this.roleLabel,
+      roleDetail: roleDetail is String? ? roleDetail : this.roleDetail,
     );
   }
 }
