@@ -1781,7 +1781,7 @@ class _TransparencyExplorerScreenState
                           preset.$2,
                           style: TextStyle(
                             color: _asOfPreset == preset.$1
-                                ? Colors.white
+                                ? colors.bg
                                 : colors.text,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,

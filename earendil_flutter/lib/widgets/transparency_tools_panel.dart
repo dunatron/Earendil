@@ -419,19 +419,19 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
               onPressed: _isValidating ? null : () => _validateIdentifier(),
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.accent,
-                foregroundColor: Colors.white,
+                foregroundColor: colors.bg,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 10,
                 ),
               ),
               icon: _isValidating
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 14,
                       height: 14,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: colors.bg,
                       ),
                     )
                   : const Icon(Icons.verified_outlined, size: 15),
@@ -602,15 +602,15 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
               onPressed: _isIngesting ? null : _ingestCsv,
               style: ElevatedButton.styleFrom(
                 backgroundColor: colors.accent,
-                foregroundColor: Colors.white,
+                foregroundColor: colors.bg,
               ),
               icon: _isIngesting
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 14,
                       height: 14,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: colors.bg,
                       ),
                     )
                   : const Icon(Icons.cloud_upload_outlined, size: 15),
