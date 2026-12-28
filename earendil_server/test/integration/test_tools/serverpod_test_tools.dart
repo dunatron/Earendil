@@ -15,6 +15,8 @@ import 'dart:async' as _ida;
 import 'dart:io' as _idi;
 import 'package:earendil_server/src/generated/asic_ingest_summary_dto.dart'
     as _ivx4zt69;
+import 'package:earendil_server/src/generated/connection_path_dto.dart'
+    as _i2qdnw0g;
 import 'package:earendil_server/src/generated/connector_status_dto.dart'
     as _i0x4yyc9;
 import 'package:earendil_server/src/generated/entity_dossier_dto.dart'
@@ -983,6 +985,43 @@ class _TransparencyEndpoint {
     });
   }
 
+  _ida.Future<List<_i2qdnw0g.ConnectionPathDto>> findConnectionPaths(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue fromEntityId,
+    required _is.UuidValue toEntityId,
+    DateTime? asOf,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'findConnectionPaths',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'findConnectionPaths',
+          parameters: _ist.testObjectToJson({
+            'fromEntityId': fromEntityId,
+            'toEntityId': toEntityId,
+            'asOf': asOf,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<List<_i2qdnw0g.ConnectionPathDto>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
   _ida.Future<String?> exportDossierJson(
     _ist.TestSessionBuilder sessionBuilder, {
     required _is.UuidValue entityId,
@@ -999,6 +1038,41 @@ class _TransparencyEndpoint {
           endpointPath: 'transparency',
           methodName: 'exportDossierJson',
           parameters: _ist.testObjectToJson({'entityId': entityId}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<String?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<String?> exportBodsV04Json(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required _is.UuidValue entityId,
+    DateTime? asOf,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'transparency',
+            method: 'exportBodsV04Json',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'transparency',
+          methodName: 'exportBodsV04Json',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'asOf': asOf,
+          }),
           serializationManager: _serializationManager,
         );
         var _localReturnValue =

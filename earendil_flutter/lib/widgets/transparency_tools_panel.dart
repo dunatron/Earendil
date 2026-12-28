@@ -3,10 +3,11 @@ import 'package:earendil_client/earendil_client.dart';
 import 'package:flutter/material.dart';
 import 'package:zylvani_ui/zylvani_ui.dart';
 
-/// Compact 3-tab utility workspace for:
+/// Compact 4-tab investigator workspace for:
 /// 1. PostgreSQL-backed Watchlist (tracked companies & people)
-/// 2. Live multi-jurisdiction identifier checksum validator
-/// 3. AU ASIC bulk CSV importer (CC-BY-4.0 SHA-256 provenance)
+/// 2. Shortest-Path Connection Finder ("How are A & B connected?")
+/// 3. Live multi-jurisdiction identifier checksum validator
+/// 4. AU ASIC bulk CSV importer (CC-BY-4.0 SHA-256 provenance)
 class TransparencyToolsPanel extends StatefulWidget {
   const TransparencyToolsPanel({
     super.key,
@@ -15,6 +16,10 @@ class TransparencyToolsPanel extends StatefulWidget {
     required this.onSelectEntity,
     required this.onToggleWatch,
     required this.onAsicIngested,
+    this.asOf,
+    this.knownEntities = const [],
+    this.traceFromEntityId,
+    this.traceRequestSeq = 0,
   });
 
   final Client client;
@@ -22,13 +27,26 @@ class TransparencyToolsPanel extends StatefulWidget {
   final ValueChanged<UuidValue> onSelectEntity;
   final ValueChanged<UuidValue> onToggleWatch;
   final VoidCallback onAsicIngested;
+  final DateTime? asOf;
+  final List<EntitySearchResultDto> knownEntities;
+  final UuidValue? traceFromEntityId;
+  final int traceRequestSeq;
 
   @override
   State<TransparencyToolsPanel> createState() => _TransparencyToolsPanelState();
 }
 
 class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
-  int _activeTab = 0; // 0 = Watchlist, 1 = Verify ID, 2 = Import ASIC CSV
+  int _activeTab = 0; // 0 = Watchlist, 1 = Find Connection, 2 = Verify ID, 3 = Import ASIC CSV
+
+  // Connection finder state
+  List<CanonicalEntity> _pickerEntities = const [];
+  UuidValue? _fromEntityId;
+  UuidValue? _toEntityId;
+  List<ConnectionPathDto>? _connectionPaths;
+  String? _connectionError;
+  bool _isTracing = false;
+  bool _isLoadingPicker = false;
 
   // Identifier validator state
   IdentifierScheme _scheme = IdentifierScheme.nzbn;
@@ -50,6 +68,141 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
       '"INVALID CHECKSUM TEST PTY LTD",123123125,APTY,LMSH,REGD,01/01/2023';
 
   @override
+  void initState() {
+    super.initState();
+    _loadPickerEntities();
+  }
+
+  @override
+  void didUpdateWidget(covariant TransparencyToolsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.traceRequestSeq != oldWidget.traceRequestSeq &&
+        widget.traceFromEntityId != null) {
+      setState(() {
+        _activeTab = 1;
+        _fromEntityId = widget.traceFromEntityId;
+        _connectionPaths = null;
+        _connectionError = null;
+      });
+      _loadPickerEntities();
+    } else if (widget.asOf != oldWidget.asOf &&
+        _activeTab == 1 &&
+        _fromEntityId != null &&
+        _toEntityId != null) {
+      _traceConnection();
+    } else if (widget.knownEntities.length != oldWidget.knownEntities.length) {
+      _mergeKnownEntities();
+    }
+  }
+
+  void _mergeKnownEntities() {
+    final map = <UuidValue, CanonicalEntity>{
+      for (final e in _pickerEntities)
+        if (e.id != null) e.id!: e,
+      for (final r in widget.knownEntities)
+        if (r.entity.id != null) r.entity.id!: r.entity,
+    };
+    final list = map.values.toList()
+      ..sort((a, b) => a.canonicalName.compareTo(b.canonicalName));
+    if (mounted) {
+      setState(() => _pickerEntities = list);
+    }
+  }
+
+  Future<void> _loadPickerEntities() async {
+    if (_isLoadingPicker) return;
+    _isLoadingPicker = true;
+    try {
+      final results = await widget.client.transparency.searchEntities(
+        query: '',
+        includeLiveGleif: false,
+        limit: 50,
+      );
+      if (!mounted) return;
+      final map = <UuidValue, CanonicalEntity>{
+        for (final r in widget.knownEntities)
+          if (r.entity.id != null) r.entity.id!: r.entity,
+        for (final r in results)
+          if (r.entity.id != null) r.entity.id!: r.entity,
+      };
+      final list = map.values.toList()
+        ..sort((a, b) => a.canonicalName.compareTo(b.canonicalName));
+      setState(() {
+        _pickerEntities = list;
+        _isLoadingPicker = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingPicker = false);
+    }
+  }
+
+  Future<void> _traceConnection() async {
+    final from = _fromEntityId;
+    final to = _toEntityId;
+    if (from == null || to == null || _isTracing) return;
+    if (from == to) {
+      setState(() {
+        _connectionError = 'Select two different entities to trace a connection.';
+        _connectionPaths = null;
+      });
+      return;
+    }
+    setState(() {
+      _isTracing = true;
+      _connectionError = null;
+    });
+    try {
+      final paths = await widget.client.transparency.findConnectionPaths(
+        fromEntityId: from,
+        toEntityId: to,
+        asOf: widget.asOf,
+      );
+      if (!mounted) return;
+      setState(() {
+        _connectionPaths = paths;
+        _isTracing = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _connectionError = 'Connection trace failed: $e';
+        _isTracing = false;
+      });
+    }
+  }
+
+  Future<void> _runPresetConnection(String nameA, String nameB) async {
+    if (_pickerEntities.isEmpty) {
+      await _loadPickerEntities();
+    }
+    CanonicalEntity? findByName(String needle) {
+      final lower = needle.toLowerCase();
+      for (final e in _pickerEntities) {
+        if (e.canonicalName.toLowerCase().contains(lower)) return e;
+      }
+      return null;
+    }
+
+    final a = findByName(nameA);
+    final b = findByName(nameB);
+    if (a?.id == null || b?.id == null) {
+      if (mounted) {
+        setState(() {
+          _connectionError =
+              'Could not locate "$nameA" or "$nameB" in loaded entities yet.';
+        });
+      }
+      return;
+    }
+    setState(() {
+      _fromEntityId = a!.id;
+      _toEntityId = b!.id;
+      _connectionError = null;
+    });
+    await _traceConnection();
+  }
+
+  @override
   void dispose() {
     _idController.dispose();
     _csvController.dispose();
@@ -60,6 +213,7 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
         IdentifierScheme.nzbn || IdentifierScheme.nzCompanyNumber => 'NZ',
         IdentifierScheme.auAbn || IdentifierScheme.auAcn => 'AU',
         IdentifierScheme.ukCrn => 'GB',
+        IdentifierScheme.usCik || IdentifierScheme.usEin => 'US',
         IdentifierScheme.gleifLei => 'GLOBAL',
         IdentifierScheme.other => 'GLOBAL',
       };
@@ -71,6 +225,8 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
         IdentifierScheme.auAcn => 'AU ACN (ASIC mod-10)',
         IdentifierScheme.gleifLei => 'GLEIF LEI (ISO 17442)',
         IdentifierScheme.ukCrn => 'UK CRN (8-char)',
+        IdentifierScheme.usCik => 'US SEC CIK (10-digit)',
+        IdentifierScheme.usEin => 'US IRS EIN (XX-XXXXXXX)',
         IdentifierScheme.other => 'Other',
       };
 
@@ -181,12 +337,18 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                   _tabChip(
                     colors,
                     index: 1,
+                    icon: Icons.route_rounded,
+                    label: 'Find Connection',
+                  ),
+                  _tabChip(
+                    colors,
+                    index: 2,
                     icon: Icons.verified_outlined,
                     label: 'Verify ID',
                   ),
                   _tabChip(
                     colors,
-                    index: 2,
+                    index: 3,
                     icon: Icons.upload_file_outlined,
                     label: 'Import AU ASIC CSV',
                   ),
@@ -198,6 +360,8 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
           if (_activeTab == 0)
             _buildWatchlistTab(colors)
           else if (_activeTab == 1)
+            _buildFindConnectionTab(colors)
+          else if (_activeTab == 2)
             _buildVerifyIdTab(colors)
           else
             _buildAsicCsvTab(colors),
@@ -657,7 +821,9 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                       for (var i = 0; i < summary.entityIds.length; i++)
                         ActionChip(
                           label: Text(
-                            'Open Imported Entity #${i + 1}',
+                            i < summary.importedEntityNames.length
+                                ? summary.importedEntityNames[i]
+                                : 'Open Imported Entity #${i + 1}',
                             style: TextStyle(color: colors.accent, fontSize: 11),
                           ),
                           backgroundColor: colors.bg,
@@ -673,6 +839,409 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _buildFindConnectionTab(ZylvaniSemanticColors colors) {
+    final entities = _pickerEntities;
+    final fromValue = entities.any((e) => e.id == _fromEntityId)
+        ? _fromEntityId
+        : null;
+    final toValue =
+        entities.any((e) => e.id == _toEntityId) ? _toEntityId : null;
+    final asOfLabel = widget.asOf == null
+        ? 'Current (Active)'
+        : '${widget.asOf!.year}-${widget.asOf!.month.toString().padLeft(2, '0')}-${widget.asOf!.day.toString().padLeft(2, '0')}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Trace shortest corporate & people ownership/directorship paths between any two entities.',
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+              decoration: BoxDecoration(
+                color: colors.accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: colors.accent.withValues(alpha: 0.45)),
+              ),
+              child: Text(
+                'As-of: $asOfLabel',
+                style: TextStyle(
+                  color: colors.accent,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Presets:',
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            ActionChip(
+              label: Text(
+                'Claire Bennett ↔ Marcus Reid',
+                style: TextStyle(color: colors.text, fontSize: 11),
+              ),
+              backgroundColor: colors.bg,
+              side: BorderSide(color: colors.border),
+              onPressed: () =>
+                  _runPresetConnection('Claire Bennett', 'Marcus Reid'),
+            ),
+            ActionChip(
+              label: Text(
+                'Arthur Vance ↔ Southern Cross Infrastructure Holdings plc',
+                style: TextStyle(color: colors.text, fontSize: 11),
+              ),
+              backgroundColor: colors.bg,
+              side: BorderSide(color: colors.border),
+              onPressed: () => _runPresetConnection(
+                'Arthur Vance',
+                'Southern Cross Infrastructure Holdings plc',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 680;
+            final pickerA = _entityPickerDropdown(
+              colors,
+              label: 'Entity A (Start)',
+              value: fromValue,
+              entities: entities,
+              onChanged: (v) => setState(() => _fromEntityId = v),
+            );
+            final pickerB = _entityPickerDropdown(
+              colors,
+              label: 'Entity B (Target)',
+              value: toValue,
+              entities: entities,
+              onChanged: (v) => setState(() => _toEntityId = v),
+            );
+            final traceBtn = ElevatedButton.icon(
+              onPressed: (_isTracing || fromValue == null || toValue == null)
+                  ? null
+                  : _traceConnection,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.accent,
+                foregroundColor: colors.bg,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: _isTracing
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colors.bg,
+                      ),
+                    )
+                  : const Icon(Icons.route_rounded, size: 16),
+              label: const Text(
+                'Trace Path',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+            );
+
+            if (isWide) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: pickerA),
+                  const SizedBox(width: 10),
+                  Expanded(child: pickerB),
+                  const SizedBox(width: 10),
+                  traceBtn,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                pickerA,
+                const SizedBox(height: 8),
+                pickerB,
+                const SizedBox(height: 8),
+                traceBtn,
+              ],
+            );
+          },
+        ),
+        if (_connectionError != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _connectionError!,
+            style: TextStyle(color: colors.error, fontSize: 12),
+          ),
+        ],
+        if (_connectionPaths != null) ...[
+          const SizedBox(height: 14),
+          if (_connectionPaths!.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.bg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.border),
+              ),
+              child: Text(
+                'No active connection path found within 6 hops as of $asOfLabel.',
+                style: TextStyle(color: colors.textMuted, fontSize: 12),
+              ),
+            )
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var pIdx = 0; pIdx < _connectionPaths!.length; pIdx++)
+                  _buildConnectionPathCard(
+                    colors,
+                    index: pIdx,
+                    path: _connectionPaths![pIdx],
+                  ),
+              ],
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _entityPickerDropdown(
+    ZylvaniSemanticColors colors, {
+    required String label,
+    required UuidValue? value,
+    required List<CanonicalEntity> entities,
+    required ValueChanged<UuidValue?> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: colors.textMuted,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        DropdownButtonFormField<UuidValue>(
+          initialValue: value,
+          isExpanded: true,
+          dropdownColor: colors.surface,
+          style: TextStyle(color: colors.text, fontSize: 12.5),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: colors.bg,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: colors.border),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: colors.border),
+            ),
+          ),
+          hint: Text(
+            'Select company or person…',
+            style: TextStyle(color: colors.textMuted, fontSize: 12),
+          ),
+          items: entities
+              .where((e) => e.id != null)
+              .map(
+                (e) => DropdownMenuItem<UuidValue>(
+                  value: e.id,
+                  child: Text(
+                    '${e.entityKind == EntityKind.naturalPerson ? '👤 ' : '🏢 '}${e.canonicalName} (${e.primaryJurisdiction})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConnectionPathCard(
+    ZylvaniSemanticColors colors, {
+    required int index,
+    required ConnectionPathDto path,
+  }) {
+    return Container(
+      margin: EdgeInsets.only(top: index == 0 ? 0 : 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: index == 0
+              ? colors.accent.withValues(alpha: 0.55)
+              : colors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colors.accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  index == 0
+                      ? 'SHORTEST PATH · ${path.hopCount} ${path.hopCount == 1 ? 'HOP' : 'HOPS'}'
+                      : 'ALT PATH #${index + 1} · ${path.hopCount} HOPS',
+                  style: TextStyle(
+                    color: colors.accent,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Click any node to open its dossier',
+                style: TextStyle(color: colors.textMuted, fontSize: 11),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (var i = 0; i < path.hops.length; i++) ...[
+                if (i == 0)
+                  _hopNodeChip(
+                    colors,
+                    entityId: path.hops[i].fromEntityId,
+                    name: path.hops[i].fromEntityName,
+                    kind: path.hops[i].fromEntityKind,
+                  ),
+                _hopArrowPill(colors, path.hops[i]),
+                _hopNodeChip(
+                  colors,
+                  entityId: path.hops[i].toEntityId,
+                  name: path.hops[i].toEntityName,
+                  kind: path.hops[i].toEntityKind,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _hopNodeChip(
+    ZylvaniSemanticColors colors, {
+    required UuidValue entityId,
+    required String name,
+    required EntityKind kind,
+  }) {
+    final isPerson = kind == EntityKind.naturalPerson;
+    return InkWell(
+      onTap: () => widget.onSelectEntity(entityId),
+      borderRadius: BorderRadius.circular(isPerson ? 999 : 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(isPerson ? 999 : 8),
+          border: Border.all(
+            color: isPerson ? colors.accent.withValues(alpha: 0.6) : colors.border,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isPerson ? Icons.person_outline_rounded : Icons.apartment_rounded,
+              size: 14,
+              color: isPerson ? colors.accent : colors.textMuted,
+            ),
+            const SizedBox(width: 5),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.text,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _hopArrowPill(ZylvaniSemanticColors colors, ConnectionHopDto hop) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.accent.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colors.accent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            hop.isForward
+                ? Icons.arrow_forward_rounded
+                : Icons.arrow_back_rounded,
+            size: 13,
+            color: colors.accent,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            hop.relationshipLabel,
+            style: TextStyle(
+              color: colors.accent,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

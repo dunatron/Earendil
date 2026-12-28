@@ -1,0 +1,16 @@
+class: ConnectionHopDto
+fields:
+  fromEntityId: UuidValue
+  fromEntityName: String
+  fromEntityKind: EntityKind
+  toEntityId: UuidValue
+  toEntityName: String
+  toEntityKind: EntityKind
+  edgeSourceId: UuidValue
+  edgeTargetId: UuidValue
+  isForward: bool
+  relationshipType: RelationshipType
+  relationshipLabel: String
+  sharePctMin: double?
+  sharePctMax: double?
+  controlBasis: String?

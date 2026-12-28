@@ -11,6 +11,8 @@
 // ignore_for_file: dead_code, unnecessary_type_check
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:earendil_server/src/generated/connection_path_dto.dart'
+    as _i2qdnw0g;
 import 'package:earendil_server/src/generated/connector_status_dto.dart'
     as _i0x4yyc9;
 import 'package:earendil_server/src/generated/entity_search_result_dto.dart'
@@ -27,6 +29,8 @@ import 'access_audit_log.dart' as _iqkfk4co;
 import 'asic_ingest_summary_dto.dart' as _ig6mbhbe;
 import 'assertion_state.dart' as _ie92j4gl;
 import 'canonical_entity.dart' as _ifnwi8y5;
+import 'connection_hop_dto.dart' as _igwm4gxz;
+import 'connection_path_dto.dart' as _ipun92mi;
 import 'connector_status_dto.dart' as _ipgshtqo;
 import 'entity_dossier_dto.dart' as _isbiycc1;
 import 'entity_identifier.dart' as _i1yrclxh;
@@ -52,6 +56,8 @@ export 'access_audit_log.dart';
 export 'asic_ingest_summary_dto.dart';
 export 'assertion_state.dart';
 export 'canonical_entity.dart';
+export 'connection_hop_dto.dart';
+export 'connection_path_dto.dart';
 export 'connector_status_dto.dart';
 export 'entity_dossier_dto.dart';
 export 'entity_identifier.dart';
@@ -91,6 +97,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ig6mbhbe.AsicIngestSummaryDto>,
           _is.getType<_ie92j4gl.AssertionState>,
           _is.getType<_ifnwi8y5.CanonicalEntity>,
+          _is.getType<_igwm4gxz.ConnectionHopDto>,
+          _is.getType<_ipun92mi.ConnectionPathDto>,
           _is.getType<_ipgshtqo.ConnectorStatusDto>,
           _is.getType<_isbiycc1.EntityDossierDto>,
           _is.getType<_i1yrclxh.EntityIdentifier>,
@@ -116,6 +124,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ig6mbhbe.AsicIngestSummaryDto?>,
           _is.getType<_ie92j4gl.AssertionState?>,
           _is.getType<_ifnwi8y5.CanonicalEntity?>,
+          _is.getType<_igwm4gxz.ConnectionHopDto?>,
+          _is.getType<_ipun92mi.ConnectionPathDto?>,
           _is.getType<_ipgshtqo.ConnectorStatusDto?>,
           _is.getType<_isbiycc1.EntityDossierDto?>,
           _is.getType<_i1yrclxh.EntityIdentifier?>,
@@ -139,6 +149,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ic3vv805.WatchlistItemDto?>,
           _is.getType<List<_is.UuidValue>>,
           _is.getType<List<String>>,
+          _is.getType<List<_igwm4gxz.ConnectionHopDto>>,
           _is.getType<List<_i1yrclxh.EntityIdentifier>>,
           _is.getType<List<_in4dgkw1.SourceAssertion>>,
           _is.getType<List<_i9kglnfz.OwnershipEdge>>,
@@ -150,6 +161,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_iy242emr.SharedConnectionDto>>,
           _is.getType<List<_iqvt3mci.EntitySearchResultDto>>,
           _is.getType<List<_i1fpz4ve.WatchlistItemDto>>,
+          _is.getType<List<_i2qdnw0g.ConnectionPathDto>>,
           _is.getType<List<_i0x4yyc9.ConnectorStatusDto>>,
         ],
         modules: const [
@@ -162,6 +174,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'AsicIngestSummaryDto',
           'AssertionState',
           'CanonicalEntity',
+          'ConnectionHopDto',
+          'ConnectionPathDto',
           'ConnectorStatusDto',
           'EntityDossierDto',
           'EntityIdentifier',
@@ -870,6 +884,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ifnwi8y5.CanonicalEntity) {
       return _ifnwi8y5.CanonicalEntity.fromJson(data) as T;
     }
+    if (t == _igwm4gxz.ConnectionHopDto) {
+      return _igwm4gxz.ConnectionHopDto.fromJson(data) as T;
+    }
+    if (t == _ipun92mi.ConnectionPathDto) {
+      return _ipun92mi.ConnectionPathDto.fromJson(data) as T;
+    }
     if (t == _ipgshtqo.ConnectorStatusDto) {
       return _ipgshtqo.ConnectorStatusDto.fromJson(data) as T;
     }
@@ -949,6 +969,14 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_ifnwi8y5.CanonicalEntity?>()) {
       return (data != null ? _ifnwi8y5.CanonicalEntity.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_igwm4gxz.ConnectionHopDto?>()) {
+      return (data != null ? _igwm4gxz.ConnectionHopDto.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ipun92mi.ConnectionPathDto?>()) {
+      return (data != null ? _ipun92mi.ConnectionPathDto.fromJson(data) : null)
           as T;
     }
     if (t == _is.getType<_ipgshtqo.ConnectorStatusDto?>()) {
@@ -1054,6 +1082,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == List<String>) {
       return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
+    if (t == List<_igwm4gxz.ConnectionHopDto>) {
+      return (data as List)
+              .map((e) => deserialize<_igwm4gxz.ConnectionHopDto>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i1yrclxh.EntityIdentifier>) {
       return (data as List)
               .map((e) => deserialize<_i1yrclxh.EntityIdentifier>(e))
@@ -1120,6 +1154,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_i2qdnw0g.ConnectionPathDto>) {
+      return (data as List)
+              .map((e) => deserialize<_i2qdnw0g.ConnectionPathDto>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i0x4yyc9.ConnectorStatusDto>) {
       return (data as List)
               .map((e) => deserialize<_i0x4yyc9.ConnectorStatusDto>(e))
@@ -1145,6 +1185,8 @@ class Protocol extends _is.DatabaseSerializationManager
       _ig6mbhbe.AsicIngestSummaryDto => 'AsicIngestSummaryDto',
       _ie92j4gl.AssertionState => 'AssertionState',
       _ifnwi8y5.CanonicalEntity => 'CanonicalEntity',
+      _igwm4gxz.ConnectionHopDto => 'ConnectionHopDto',
+      _ipun92mi.ConnectionPathDto => 'ConnectionPathDto',
       _ipgshtqo.ConnectorStatusDto => 'ConnectorStatusDto',
       _isbiycc1.EntityDossierDto => 'EntityDossierDto',
       _i1yrclxh.EntityIdentifier => 'EntityIdentifier',
@@ -1188,6 +1230,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'AssertionState';
       case _ifnwi8y5.CanonicalEntity():
         return 'CanonicalEntity';
+      case _igwm4gxz.ConnectionHopDto():
+        return 'ConnectionHopDto';
+      case _ipun92mi.ConnectionPathDto():
+        return 'ConnectionPathDto';
       case _ipgshtqo.ConnectorStatusDto():
         return 'ConnectorStatusDto';
       case _isbiycc1.EntityDossierDto():
@@ -1267,6 +1313,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'CanonicalEntity') {
       return deserialize<_ifnwi8y5.CanonicalEntity>(data['data']);
+    }
+    if (dataClassName == 'ConnectionHopDto') {
+      return deserialize<_igwm4gxz.ConnectionHopDto>(data['data']);
+    }
+    if (dataClassName == 'ConnectionPathDto') {
+      return deserialize<_ipun92mi.ConnectionPathDto>(data['data']);
     }
     if (dataClassName == 'ConnectorStatusDto') {
       return deserialize<_ipgshtqo.ConnectorStatusDto>(data['data']);

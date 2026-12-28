@@ -599,6 +599,38 @@ class Endpoints extends _is.EndpointDispatch {
                         csvContent: params['csvContent'],
                       ),
         ),
+        'findConnectionPaths': _is.MethodConnector(
+          name: 'findConnectionPaths',
+          params: {
+            'fromEntityId': _is.ParameterDescription(
+              name: 'fromEntityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'toEntityId': _is.ParameterDescription(
+              name: 'toEntityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'asOf': _is.ParameterDescription(
+              name: 'asOf',
+              type: _is.getType<DateTime?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .findConnectionPaths(
+                        session,
+                        fromEntityId: params['fromEntityId'],
+                        toEntityId: params['toEntityId'],
+                        asOf: params['asOf'],
+                      ),
+        ),
         'exportDossierJson': _is.MethodConnector(
           name: 'exportDossierJson',
           params: {
@@ -617,6 +649,32 @@ class Endpoints extends _is.EndpointDispatch {
                       .exportDossierJson(
                         session,
                         entityId: params['entityId'],
+                      ),
+        ),
+        'exportBodsV04Json': _is.MethodConnector(
+          name: 'exportBodsV04Json',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'asOf': _is.ParameterDescription(
+              name: 'asOf',
+              type: _is.getType<DateTime?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .exportBodsV04Json(
+                        session,
+                        entityId: params['entityId'],
+                        asOf: params['asOf'],
                       ),
         ),
         'listConnectorStatuses': _is.MethodConnector(

@@ -19,6 +19,7 @@ abstract class AsicIngestSummaryDto
     required this.ingestedCount,
     required this.skippedInvalidCount,
     required this.entityIds,
+    required this.importedEntityNames,
     required this.payloadSha256,
     required this.licenseId,
   });
@@ -27,6 +28,7 @@ abstract class AsicIngestSummaryDto
     required int ingestedCount,
     required int skippedInvalidCount,
     required List<_is.UuidValue> entityIds,
+    required List<String> importedEntityNames,
     required String payloadSha256,
     required String licenseId,
   }) = _AsicIngestSummaryDtoImpl;
@@ -40,6 +42,9 @@ abstract class AsicIngestSummaryDto
       entityIds: _iqsyzzbi.Protocol().deserialize<List<_is.UuidValue>>(
         jsonSerialization['entityIds'],
       ),
+      importedEntityNames: _iqsyzzbi.Protocol().deserialize<List<String>>(
+        jsonSerialization['importedEntityNames'],
+      ),
       payloadSha256: jsonSerialization['payloadSha256'] as String,
       licenseId: jsonSerialization['licenseId'] as String,
     );
@@ -50,6 +55,8 @@ abstract class AsicIngestSummaryDto
   int skippedInvalidCount;
 
   List<_is.UuidValue> entityIds;
+
+  List<String> importedEntityNames;
 
   String payloadSha256;
 
@@ -62,6 +69,7 @@ abstract class AsicIngestSummaryDto
     int? ingestedCount,
     int? skippedInvalidCount,
     List<_is.UuidValue>? entityIds,
+    List<String>? importedEntityNames,
     String? payloadSha256,
     String? licenseId,
   });
@@ -72,6 +80,7 @@ abstract class AsicIngestSummaryDto
       'ingestedCount': ingestedCount,
       'skippedInvalidCount': skippedInvalidCount,
       'entityIds': entityIds.toJson(valueToJson: (v) => v.toJson()),
+      'importedEntityNames': importedEntityNames.toJson(),
       'payloadSha256': payloadSha256,
       'licenseId': licenseId,
     };
@@ -84,6 +93,7 @@ abstract class AsicIngestSummaryDto
       'ingestedCount': ingestedCount,
       'skippedInvalidCount': skippedInvalidCount,
       'entityIds': entityIds.toJson(valueToJson: (v) => v.toJson()),
+      'importedEntityNames': importedEntityNames.toJson(),
       'payloadSha256': payloadSha256,
       'licenseId': licenseId,
     };
@@ -100,12 +110,14 @@ class _AsicIngestSummaryDtoImpl extends AsicIngestSummaryDto {
     required int ingestedCount,
     required int skippedInvalidCount,
     required List<_is.UuidValue> entityIds,
+    required List<String> importedEntityNames,
     required String payloadSha256,
     required String licenseId,
   }) : super._(
          ingestedCount: ingestedCount,
          skippedInvalidCount: skippedInvalidCount,
          entityIds: entityIds,
+         importedEntityNames: importedEntityNames,
          payloadSha256: payloadSha256,
          licenseId: licenseId,
        );
@@ -118,6 +130,7 @@ class _AsicIngestSummaryDtoImpl extends AsicIngestSummaryDto {
     int? ingestedCount,
     int? skippedInvalidCount,
     List<_is.UuidValue>? entityIds,
+    List<String>? importedEntityNames,
     String? payloadSha256,
     String? licenseId,
   }) {
@@ -125,6 +138,9 @@ class _AsicIngestSummaryDtoImpl extends AsicIngestSummaryDto {
       ingestedCount: ingestedCount ?? this.ingestedCount,
       skippedInvalidCount: skippedInvalidCount ?? this.skippedInvalidCount,
       entityIds: entityIds ?? this.entityIds.map((e0) => e0).toList(),
+      importedEntityNames:
+          importedEntityNames ??
+          this.importedEntityNames.map((e0) => e0).toList(),
       payloadSha256: payloadSha256 ?? this.payloadSha256,
       licenseId: licenseId ?? this.licenseId,
     );

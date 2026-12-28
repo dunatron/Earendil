@@ -7,6 +7,8 @@
 /// - AU ACN (9-digit ASIC weighted modulus-10 checksum)
 /// - GLEIF LEI (20-char ISO 17442 MOD-97-10 checksum)
 /// - UK CRN (8-char zero-padded digits or 2-letter prefix + 6 digits)
+/// - US CIK (10-digit zero-padded SEC Central Index Key)
+/// - US EIN (9-digit IRS Employer Identification Number formatted XX-XXXXXXX)
 library;
 
 enum DomainIdentifierScheme {
@@ -16,6 +18,8 @@ enum DomainIdentifierScheme {
   auAcn,
   gleifLei,
   ukCrn,
+  usCik,
+  usEin,
   other,
 }
 
@@ -77,6 +81,10 @@ abstract final class IdentifierNormalizer {
         return _validateGleifLei(normalizedCountry, value, stripped);
       case DomainIdentifierScheme.ukCrn:
         return _validateUkCrn(normalizedCountry, value, stripped);
+      case DomainIdentifierScheme.usCik:
+        return _validateUsCik(normalizedCountry, value, stripped);
+      case DomainIdentifierScheme.usEin:
+        return _validateUsEin(normalizedCountry, value, stripped);
       case DomainIdentifierScheme.other:
         return NormalizedIdentifier(
           country: normalizedCountry,
@@ -102,6 +110,7 @@ abstract final class IdentifierNormalizer {
       DomainIdentifierScheme.nzCompanyNumber => 'NZ',
       DomainIdentifierScheme.auAbn || DomainIdentifierScheme.auAcn => 'AU',
       DomainIdentifierScheme.ukCrn => 'GB',
+      DomainIdentifierScheme.usCik || DomainIdentifierScheme.usEin => 'US',
       DomainIdentifierScheme.gleifLei => 'GLOBAL',
       DomainIdentifierScheme.other => 'UNKNOWN',
     };
@@ -305,6 +314,64 @@ abstract final class IdentifierNormalizer {
       isValid: false,
       validationMessage:
           'UK CRN must be up to 8 digits or a 2-letter prefix followed by up to 6 digits.',
+    );
+  }
+
+  static NormalizedIdentifier _validateUsCik(
+    String country,
+    String raw,
+    String stripped,
+  ) {
+    final withoutPrefix =
+        stripped.startsWith('CIK') ? stripped.substring(3) : stripped;
+    if (withoutPrefix.isEmpty ||
+        withoutPrefix.length > 10 ||
+        !_digitsOnly.hasMatch(withoutPrefix)) {
+      return NormalizedIdentifier(
+        country: country,
+        scheme: DomainIdentifierScheme.usCik,
+        rawValue: raw,
+        normalizedValue: withoutPrefix,
+        isValid: false,
+        validationMessage: 'US SEC CIK must be 1 to 10 digits.',
+      );
+    }
+    final padded = withoutPrefix.padLeft(10, '0');
+    final isNonZero = padded != '0000000000';
+    return NormalizedIdentifier(
+      country: country,
+      scheme: DomainIdentifierScheme.usCik,
+      rawValue: raw,
+      normalizedValue: padded,
+      isValid: isNonZero,
+      validationMessage: isNonZero ? null : 'US SEC CIK cannot be all zeros.',
+    );
+  }
+
+  static NormalizedIdentifier _validateUsEin(
+    String country,
+    String raw,
+    String stripped,
+  ) {
+    if (stripped.length != 9 || !_digitsOnly.hasMatch(stripped)) {
+      return NormalizedIdentifier(
+        country: country,
+        scheme: DomainIdentifierScheme.usEin,
+        rawValue: raw,
+        normalizedValue: stripped,
+        isValid: false,
+        validationMessage: 'US EIN must be exactly 9 digits (XX-XXXXXXX).',
+      );
+    }
+    final formatted = '${stripped.substring(0, 2)}-${stripped.substring(2)}';
+    final isNonZero = stripped != '000000000';
+    return NormalizedIdentifier(
+      country: country,
+      scheme: DomainIdentifierScheme.usEin,
+      rawValue: raw,
+      normalizedValue: formatted,
+      isValid: isNonZero,
+      validationMessage: isNonZero ? null : 'US EIN cannot be all zeros.',
     );
   }
 }

@@ -13,6 +13,8 @@
 import 'dart:async' as _ida;
 import 'package:earendil_client/src/protocol/asic_ingest_summary_dto.dart'
     as _i6o4e1yh;
+import 'package:earendil_client/src/protocol/connection_path_dto.dart'
+    as _iayontls;
 import 'package:earendil_client/src/protocol/connector_status_dto.dart'
     as _iy9jbq58;
 import 'package:earendil_client/src/protocol/entity_dossier_dto.dart'
@@ -495,6 +497,21 @@ class EndpointTransparency extends _isc.EndpointRef {
     {'csvContent': csvContent},
   );
 
+  /// Finds shortest connection paths between two entities ("How are A & B connected?").
+  _ida.Future<List<_iayontls.ConnectionPathDto>> findConnectionPaths({
+    required _isc.UuidValue fromEntityId,
+    required _isc.UuidValue toEntityId,
+    DateTime? asOf,
+  }) => caller.callServerEndpoint<List<_iayontls.ConnectionPathDto>>(
+    'transparency',
+    'findConnectionPaths',
+    {
+      'fromEntityId': fromEntityId,
+      'toEntityId': toEntityId,
+      'asOf': asOf,
+    },
+  );
+
   /// Exports a structured, SHA-256 provenance-verified JSON transparency dossier.
   _ida.Future<String?> exportDossierJson({required _isc.UuidValue entityId}) =>
       caller.callServerEndpoint<String?>(
@@ -502,6 +519,19 @@ class EndpointTransparency extends _isc.EndpointRef {
         'exportDossierJson',
         {'entityId': entityId},
       );
+
+  /// Exports an OpenOwnership Beneficial Ownership Data Standard (BODS) v0.4 JSON array.
+  _ida.Future<String?> exportBodsV04Json({
+    required _isc.UuidValue entityId,
+    DateTime? asOf,
+  }) => caller.callServerEndpoint<String?>(
+    'transparency',
+    'exportBodsV04Json',
+    {
+      'entityId': entityId,
+      'asOf': asOf,
+    },
+  );
 
   /// Lists all official open connectors and their Live vs Sandbox Mock status.
   _ida.Future<List<_iy9jbq58.ConnectorStatusDto>> listConnectorStatuses() =>

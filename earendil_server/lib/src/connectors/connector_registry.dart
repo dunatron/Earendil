@@ -12,15 +12,18 @@ import 'au_asic_connector.dart';
 import 'env_gated_connectors.dart';
 import 'gleif_connector.dart';
 import 'registry_connector.dart';
+import 'us_sec_edgar_connector.dart';
 
 class EarendilConnectorRegistry {
   EarendilConnectorRegistry({
     GleifConnector? gleif,
+    UsSecEdgarConnector? usSecEdgar,
     AuAsicConnector? auAsic,
     RegistryConnector? nzMbie,
     RegistryConnector? auAbr,
     RegistryConnector? ukCh,
   })  : gleif = gleif ?? GleifConnector(),
+        usSecEdgar = usSecEdgar ?? UsSecEdgarConnector(),
         auAsic = auAsic ?? const AuAsicConnector(),
         nzMbie = nzMbie ?? _resolveNzMbie(Platform.environment),
         auAbr = auAbr ?? _resolveAuAbr(Platform.environment),
@@ -29,11 +32,13 @@ class EarendilConnectorRegistry {
   factory EarendilConnectorRegistry.fromEnvironment({
     Map<String, String>? environment,
     GleifConnector? gleif,
+    UsSecEdgarConnector? usSecEdgar,
     AuAsicConnector? auAsic,
   }) {
     final env = environment ?? Platform.environment;
     return EarendilConnectorRegistry(
       gleif: gleif ?? GleifConnector(),
+      usSecEdgar: usSecEdgar ?? UsSecEdgarConnector(),
       auAsic: auAsic ?? const AuAsicConnector(),
       nzMbie: _resolveNzMbie(env),
       auAbr: _resolveAuAbr(env),
@@ -42,12 +47,14 @@ class EarendilConnectorRegistry {
   }
 
   final GleifConnector gleif;
+  final UsSecEdgarConnector usSecEdgar;
   final AuAsicConnector auAsic;
   final RegistryConnector nzMbie;
   final RegistryConnector auAbr;
   final RegistryConnector ukCh;
 
-  List<RegistryConnector> get all => [gleif, auAsic, nzMbie, auAbr, ukCh];
+  List<RegistryConnector> get all =>
+      [gleif, usSecEdgar, auAsic, nzMbie, auAbr, ukCh];
 
   /// Connectors backed by swappable env-gated live/sandbox implementations.
   List<RegistryConnector> get swappableConnectors => [nzMbie, auAbr, ukCh];

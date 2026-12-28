@@ -3,5 +3,6 @@ fields:
   ingestedCount: int
   skippedInvalidCount: int
   entityIds: List<UuidValue>
+  importedEntityNames: List<String>
   payloadSha256: String
   licenseId: String
