@@ -1,0 +1,8 @@
+class: TreeExpansionSummaryDto
+fields:
+  focusEntityId: UuidValue
+  expandedNodesCount: int
+  newEntitiesCount: int
+  newEdgesCount: int
+  sourcesUsed: List<String>
+  note: String

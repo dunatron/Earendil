@@ -6,6 +6,7 @@ import 'package:zylvani_ui/zylvani_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../services/browser_url_sync.dart';
+import '../services/graph_svg_exporter.dart';
 import '../widgets/dossier_export_dialog.dart';
 import '../widgets/interactive_ownership_graph.dart';
 import '../widgets/transparency_tools_panel.dart';
@@ -43,6 +44,9 @@ class _TransparencyExplorerScreenState
   bool _isLoadingDetail = false;
   bool _isExporting = false;
   bool _isExportingBods = false;
+  bool _isExpandingTree = false;
+  bool _markdownCopied = false;
+  String? _treeExpansionBanner;
   bool _isTogglingWatch = false;
   final GlobalKey _toolsPanelKey = GlobalKey();
   UuidValue? _traceFromEntityId;
@@ -234,6 +238,8 @@ class _TransparencyExplorerScreenState
       _isLoadingDetail = true;
       _errorMessage = null;
       _linkCopied = false;
+      _markdownCopied = false;
+      _treeExpansionBanner = null;
     });
     try {
       final dossierFuture = widget.client.transparency.getEntityDossier(
@@ -368,6 +374,120 @@ class _TransparencyExplorerScreenState
         _errorMessage = 'BODS v0.4 export failed: $e';
       });
     }
+  }
+
+  Future<void> _copyDossierMarkdown() async {
+    final dossier = _dossier;
+    if (dossier == null) return;
+    final md = GraphSvgExporter.buildDossierMarkdown(
+      dossier: dossier,
+      graph: _graph,
+    );
+    var copied = false;
+    try {
+      await Clipboard.setData(ClipboardData(text: md));
+      copied = true;
+    } catch (_) {
+      copied = false;
+    }
+    if (!mounted) return;
+    if (copied) {
+      setState(() => _markdownCopied = true);
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _markdownCopied = false);
+      });
+    } else {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => DossierExportDialog(
+          entityName: '${dossier.entity.canonicalName} (Markdown)',
+          jsonContent: md,
+        ),
+      );
+    }
+  }
+
+  Future<void> _expandLiveCorporateTree() async {
+    final focusId = _graph?.focusEntity.id ?? _dossier?.entity.id;
+    if (focusId == null || _isExpandingTree) return;
+    setState(() {
+      _isExpandingTree = true;
+      _errorMessage = null;
+      _treeExpansionBanner = null;
+    });
+    try {
+      final summary = await widget.client.transparency.expandCorporateTree(
+        entityId: focusId,
+        maxDepth: 2,
+      );
+      final asOf = _asOfDateForPreset(_asOfPreset);
+      final results = await Future.wait([
+        widget.client.transparency.getEntityDossier(
+          entityId: focusId,
+          hydrateLive: false,
+        ),
+        widget.client.transparency.getOwnershipGraph(
+          entityId: focusId,
+          asOf: asOf,
+          hydrateLive: false,
+        ),
+        widget.client.transparency.getStats(),
+      ]);
+      if (!mounted) return;
+      final sources = summary.sourcesUsed.isEmpty
+          ? ''
+          : ' [${summary.sourcesUsed.join(', ')}]';
+      setState(() {
+        _dossier = results[0] as EntityDossierDto?;
+        _graph = results[1] as OwnershipGraphDto?;
+        _stats = results[2] as TransparencyStatsDto?;
+        _treeExpansionBanner = '${summary.note}$sources';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Live tree expansion failed: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isExpandingTree = false);
+      }
+    }
+  }
+
+  List<String> _verifiedOfficialRegistries(EntityDossierDto dossier) {
+    final labels = <String>[];
+    final seen = <String>{};
+    for (final a in dossier.assertions) {
+      if (_isSandboxAssertion(a)) continue;
+      final key = a.sourceRegistry.toLowerCase();
+      if (!seen.add(key)) continue;
+      if (key.contains('sec_edgar')) {
+        labels.add('LIVE · SEC EDGAR');
+      } else if (key.contains('gleif')) {
+        labels.add('LIVE · GLEIF CC0-1.0');
+      } else if (key.contains('asic')) {
+        labels.add('LIVE · AU ASIC CC-BY-4.0');
+      } else {
+        labels.add('LIVE · ${a.sourceRegistry.toUpperCase()}');
+      }
+    }
+    return labels;
+  }
+
+  bool _canExpandLiveTree(OwnershipGraphDto? graph, EntityDossierDto? dossier) {
+    final focusId = graph?.focusEntity.id ?? dossier?.entity.id;
+    if (focusId == null) return false;
+    final allIds = <EntityIdentifier>[
+      ...?dossier?.identifiers,
+      if (graph != null)
+        ...graph.identifiers.where((i) => i.entityId == focusId),
+    ];
+    return allIds.any(
+      (i) =>
+          i.scheme == IdentifierScheme.gleifLei ||
+          i.scheme == IdentifierScheme.usCik,
+    );
   }
 
   void _traceConnectionFromEntity(UuidValue entityId) {
@@ -1137,6 +1257,30 @@ class _TransparencyExplorerScreenState
                         ),
                       ),
                     ),
+                    TextButton.icon(
+                      onPressed: _copyDossierMarkdown,
+                      style: TextButton.styleFrom(
+                        foregroundColor:
+                            _markdownCopied ? colors.success : colors.text,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                      ),
+                      icon: Icon(
+                        _markdownCopied
+                            ? Icons.check_rounded
+                            : Icons.description_outlined,
+                        size: 15,
+                      ),
+                      label: Text(
+                        _markdownCopied ? 'Copied MD' : 'Copy Markdown',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                     if (dossier.entity.id != null)
                       TextButton.icon(
                         onPressed: () =>
@@ -1179,16 +1323,57 @@ class _TransparencyExplorerScreenState
               ),
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _provenancePill(
-                  colors,
-                  isSandbox: isSandboxDossier,
-                  sourceRegistry: primaryAssertion?.sourceRegistry,
-                  licenseId: primaryAssertion?.licenseId,
-                ),
+            Builder(
+              builder: (_) {
+                final verifiedRegs = _verifiedOfficialRegistries(dossier);
+                final isMultiRegistry = verifiedRegs.length >= 2;
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (isMultiRegistry)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.success.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: colors.success.withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 13,
+                              color: colors.success,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Multi-Registry Verified (${verifiedRegs.length} registries)',
+                              style: TextStyle(
+                                color: colors.success,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (isMultiRegistry)
+                      for (final regLabel in verifiedRegs)
+                        _pill(colors, regLabel, accent: true)
+                    else
+                      _provenancePill(
+                        colors,
+                        isSandbox: isSandboxDossier,
+                        sourceRegistry: primaryAssertion?.sourceRegistry,
+                        licenseId: primaryAssertion?.licenseId,
+                      ),
                 _pill(
                   colors,
                   isPerson ? 'Natural Person' : 'Corporate Entity',
@@ -1205,7 +1390,9 @@ class _TransparencyExplorerScreenState
                 if (dossier.entity.legalForm != null &&
                     dossier.entity.legalForm!.isNotEmpty)
                   _pill(colors, dossier.entity.legalForm!),
-              ],
+                  ],
+                );
+              },
             ),
             if (isPerson) ...[
               const SizedBox(height: 12),
@@ -1396,32 +1583,88 @@ class _TransparencyExplorerScreenState
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: colors.bg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _modeButton(
-                      colors,
-                      label: 'Visual Graph',
-                      icon: Icons.hub_outlined,
-                      selected: _visualGraphMode,
-                      onTap: () => setState(() => _visualGraphMode = true),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (_canExpandLiveTree(graph, _dossier))
+                    InkWell(
+                      onTap: _isExpandingTree ? null : _expandLiveCorporateTree,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: colors.accent.withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_isExpandingTree)
+                              SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.accent,
+                                ),
+                              )
+                            else
+                              Icon(
+                                Icons.account_tree_rounded,
+                                size: 14,
+                                color: colors.accent,
+                              ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _isExpandingTree
+                                  ? 'Expanding…'
+                                  : 'Expand Live Tree',
+                              style: TextStyle(
+                                color: colors.accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    _modeButton(
-                      colors,
-                      label: 'Structured List',
-                      icon: Icons.format_list_bulleted_rounded,
-                      selected: !_visualGraphMode,
-                      onTap: () => setState(() => _visualGraphMode = false),
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: colors.bg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: colors.border),
                     ),
-                  ],
-                ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _modeButton(
+                          colors,
+                          label: 'Visual Graph',
+                          icon: Icons.hub_outlined,
+                          selected: _visualGraphMode,
+                          onTap: () => setState(() => _visualGraphMode = true),
+                        ),
+                        _modeButton(
+                          colors,
+                          label: 'Structured List',
+                          icon: Icons.format_list_bulleted_rounded,
+                          selected: !_visualGraphMode,
+                          onTap: () => setState(() => _visualGraphMode = false),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1487,6 +1730,39 @@ class _TransparencyExplorerScreenState
                 ),
               ),
             ],
+          ],
+          if (_treeExpansionBanner != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.success.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: colors.success.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 16,
+                    color: colors.success,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _treeExpansionBanner!,
+                      style: TextStyle(
+                        color: colors.text,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
           const SizedBox(height: 10),
           _buildAsOfTimelineBar(colors),

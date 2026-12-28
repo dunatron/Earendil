@@ -11,6 +11,7 @@ import '../connectors/registry_connector.dart';
 import '../connectors/sandbox_transparency_fixtures.dart';
 import '../domain/graph/ownership_graph_engine.dart';
 import '../domain/identifiers/identifier_normalizer.dart';
+import '../domain/resolution/entity_resolution_engine.dart';
 import '../generated/protocol.dart';
 
 /// PostgreSQL persistence & live/sandbox connector hydration service for Earendil.
@@ -112,6 +113,48 @@ class TransparencyRepository {
       if (existingId != null) {
         entity = await CanonicalEntity.db.findById(session, existingId.entityId);
         if (entity != null) break;
+      }
+    }
+
+    if (entity == null &&
+        record.entityKind != GraphEntityKind.naturalPerson &&
+        EntityResolutionEngine.normalizeJurisdiction(record.primaryJurisdiction) !=
+            'GLOBAL') {
+      final protoKind = _toProtocolKind(record.entityKind);
+      final localCandidates = await CanonicalEntity.db.find(
+        session,
+        where: (t) =>
+            t.primaryJurisdiction.equals(record.primaryJurisdiction) &
+            t.entityKind.equals(protoKind),
+        limit: 400,
+      );
+      if (localCandidates.isNotEmpty) {
+        final target = ResolutionCandidate(
+          id: '__incoming__',
+          canonicalName: record.canonicalName,
+          jurisdiction: record.primaryJurisdiction,
+          entityKind: record.entityKind,
+          identifierKeys: {
+            for (final id in record.identifiers)
+              '${id.country}:${id.scheme.name}:${id.normalizedValue}',
+          },
+        );
+        final best = EntityResolutionEngine.selectBestMatch(
+          target,
+          localCandidates.where((c) => c.id != null).map(
+                (c) => ResolutionCandidate(
+                  id: c.id!.toString(),
+                  canonicalName: c.canonicalName,
+                  jurisdiction: c.primaryJurisdiction,
+                  entityKind: _toDomainKind(c.entityKind),
+                ),
+              ),
+        );
+        if (best != null) {
+          entity = localCandidates.firstWhere(
+            (c) => c.id?.toString() == best.candidate.id,
+          );
+        }
       }
     }
 
@@ -471,6 +514,413 @@ class TransparencyRepository {
     await ingestFetchResult(session, result);
   }
 
+
+  /// Reconciles cross-registry identifiers (e.g., US SEC CIK <-> GLEIF LEI) onto
+  /// a single canonical entity using [EntityResolutionEngine], safely merging any
+  /// local duplicate entity without losing identifiers, edges, or assertions.
+  Future<CanonicalEntity?> reconcileCrossRegistryEntity(
+    Session session, {
+    required UuidValue entityId,
+    required GleifConnector gleif,
+    required UsSecEdgarConnector secEdgar,
+  }) async {
+    var entity = await CanonicalEntity.db.findById(session, entityId);
+    if (entity == null || entity.entityKind == EntityKind.naturalPerson) {
+      return entity;
+    }
+
+    final normJur = EntityResolutionEngine.normalizeJurisdiction(
+      entity.primaryJurisdiction,
+    );
+
+    // 1. Consolidate any existing local duplicate in the same jurisdiction.
+    if (normJur != 'GLOBAL') {
+      final peers = await CanonicalEntity.db.find(
+        session,
+        where: (t) =>
+            t.primaryJurisdiction.equals(entity.primaryJurisdiction) &
+            t.entityKind.equals(entity.entityKind),
+        limit: 400,
+      );
+      final targetCand = ResolutionCandidate(
+        id: entityId.toString(),
+        canonicalName: entity.canonicalName,
+        jurisdiction: entity.primaryJurisdiction,
+        entityKind: _toDomainKind(entity.entityKind),
+      );
+      for (final peer in peers) {
+        if (peer.id == null || peer.id == entityId) continue;
+        final match = EntityResolutionEngine.evaluateMatch(
+          targetCand,
+          ResolutionCandidate(
+            id: peer.id!.toString(),
+            canonicalName: peer.canonicalName,
+            jurisdiction: peer.primaryJurisdiction,
+            entityKind: _toDomainKind(peer.entityKind),
+          ),
+        );
+        if (match.isMatch &&
+            match.confidence >= EntityResolutionEngine.highConfidenceThreshold) {
+          await _mergeDuplicateEntityInto(
+            session,
+            keepEntityId: entityId,
+            duplicateEntityId: peer.id!,
+          );
+        }
+      }
+    }
+
+    var identifiers = await EntityIdentifier.db.find(
+      session,
+      where: (t) => t.entityId.equals(entityId),
+    );
+    var hasLei = identifiers.any((i) => i.scheme == IdentifierScheme.gleifLei);
+    var hasCik = identifiers.any((i) => i.scheme == IdentifierScheme.usCik);
+
+    // 2. If entity has a US CIK (or is a US corporate) without an LEI, query GLEIF.
+    if (!hasLei && (hasCik || normJur == 'US')) {
+      final gleifRes = await gleif.searchByName(
+        query: entity.canonicalName,
+        country: normJur == 'GLOBAL' ? null : normJur,
+        limit: 8,
+      );
+      if (gleifRes.entities.isNotEmpty) {
+        final target = ResolutionCandidate(
+          id: entityId.toString(),
+          canonicalName: entity.canonicalName,
+          jurisdiction: entity.primaryJurisdiction,
+          entityKind: _toDomainKind(entity.entityKind),
+        );
+        final candidates = <ResolutionCandidate>[
+          for (var i = 0; i < gleifRes.entities.length; i++)
+            ResolutionCandidate(
+              id: 'gleif_$i',
+              canonicalName: gleifRes.entities[i].canonicalName,
+              jurisdiction: gleifRes.entities[i].primaryJurisdiction,
+              entityKind: gleifRes.entities[i].entityKind,
+            ),
+        ];
+        final best = EntityResolutionEngine.selectBestMatch(target, candidates);
+        if (best != null) {
+          final idx = int.parse(best.candidate.id.replaceFirst('gleif_', ''));
+          final matchedRecord = gleifRes.entities[idx];
+          final assertion = await _upsertAssertion(session, gleifRes);
+          await _attachIdentifiersToEntity(
+            session,
+            targetEntityId: entityId,
+            record: matchedRecord,
+            assertionId: assertion.id!,
+          );
+          hasLei = true;
+        }
+      }
+    }
+
+    // 3. If entity is a US GLEIF entity without a US SEC CIK, query SEC EDGAR.
+    if (hasLei && !hasCik && normJur == 'US') {
+      final secRes = await secEdgar.searchByName(
+        query: entity.canonicalName,
+        country: 'US',
+        limit: 3,
+      );
+      if (secRes.entities.isNotEmpty) {
+        final target = ResolutionCandidate(
+          id: entityId.toString(),
+          canonicalName: entity.canonicalName,
+          jurisdiction: entity.primaryJurisdiction,
+          entityKind: _toDomainKind(entity.entityKind),
+        );
+        final candidates = <ResolutionCandidate>[
+          for (var i = 0; i < secRes.entities.length; i++)
+            ResolutionCandidate(
+              id: 'sec_$i',
+              canonicalName: secRes.entities[i].canonicalName,
+              jurisdiction: secRes.entities[i].primaryJurisdiction,
+              entityKind: secRes.entities[i].entityKind,
+            ),
+        ];
+        final best = EntityResolutionEngine.selectBestMatch(target, candidates);
+        if (best != null) {
+          final idx = int.parse(best.candidate.id.replaceFirst('sec_', ''));
+          final matchedRecord = secRes.entities[idx];
+          final assertion = await _upsertAssertion(session, secRes);
+          await _attachIdentifiersToEntity(
+            session,
+            targetEntityId: entityId,
+            record: matchedRecord,
+            assertionId: assertion.id!,
+          );
+          hasCik = true;
+        }
+      }
+    }
+
+    return CanonicalEntity.db.findById(session, entityId);
+  }
+
+  Future<void> _attachIdentifiersToEntity(
+    Session session, {
+    required UuidValue targetEntityId,
+    required ConnectorEntityRecord record,
+    required UuidValue assertionId,
+  }) async {
+    for (final id in record.identifiers) {
+      final protoScheme = _toProtocolScheme(id.scheme);
+      final existing = await EntityIdentifier.db.findFirstRow(
+        session,
+        where: (t) =>
+            t.country.equals(id.country) &
+            t.scheme.equals(protoScheme) &
+            t.value.equals(id.normalizedValue),
+      );
+      if (existing == null) {
+        await EntityIdentifier.db.insertRow(
+          session,
+          EntityIdentifier(
+            entityId: targetEntityId,
+            country: id.country,
+            scheme: protoScheme,
+            value: id.normalizedValue,
+            status: record.status,
+            isPrimary: false,
+            sourceAssertionId: assertionId,
+          ),
+        );
+      } else if (existing.entityId != targetEntityId) {
+        await _mergeDuplicateEntityInto(
+          session,
+          keepEntityId: targetEntityId,
+          duplicateEntityId: existing.entityId,
+        );
+      }
+    }
+  }
+
+  Future<void> _mergeDuplicateEntityInto(
+    Session session, {
+    required UuidValue keepEntityId,
+    required UuidValue duplicateEntityId,
+  }) async {
+    if (keepEntityId == duplicateEntityId) return;
+
+    // 1. Re-point identifiers.
+    final dupIds = await EntityIdentifier.db.find(
+      session,
+      where: (t) => t.entityId.equals(duplicateEntityId),
+    );
+    for (final ident in dupIds) {
+      final alreadyOnKeep = await EntityIdentifier.db.findFirstRow(
+        session,
+        where: (t) =>
+            t.entityId.equals(keepEntityId) &
+            t.country.equals(ident.country) &
+            t.scheme.equals(ident.scheme) &
+            t.value.equals(ident.value),
+      );
+      if (alreadyOnKeep != null) {
+        await EntityIdentifier.db.deleteRow(session, ident);
+      } else {
+        await EntityIdentifier.db.updateRow(
+          session,
+          ident.copyWith(entityId: keepEntityId, isPrimary: false),
+        );
+      }
+    }
+
+    // 2. Re-point outgoing & incoming edges safely (no self-loops or duplicates).
+    final dupEdges = await OwnershipEdge.db.find(
+      session,
+      where: (t) =>
+          t.sourceEntityId.equals(duplicateEntityId) |
+          t.targetEntityId.equals(duplicateEntityId),
+    );
+    for (final edge in dupEdges) {
+      final nextSource =
+          edge.sourceEntityId == duplicateEntityId ? keepEntityId : edge.sourceEntityId;
+      final nextTarget =
+          edge.targetEntityId == duplicateEntityId ? keepEntityId : edge.targetEntityId;
+      if (nextSource == nextTarget) {
+        await OwnershipEdge.db.deleteRow(session, edge);
+        continue;
+      }
+      final existing = await OwnershipEdge.db.findFirstRow(
+        session,
+        where: (t) =>
+            t.sourceEntityId.equals(nextSource) &
+            t.targetEntityId.equals(nextTarget) &
+            t.relationshipType.equals(edge.relationshipType),
+      );
+      if (existing != null && existing.id != edge.id) {
+        await OwnershipEdge.db.deleteRow(session, edge);
+      } else {
+        await OwnershipEdge.db.updateRow(
+          session,
+          edge.copyWith(
+            sourceEntityId: nextSource,
+            targetEntityId: nextTarget,
+          ),
+        );
+      }
+    }
+
+    // 3. Re-point watchlist entries.
+    final dupWatch = await WatchlistEntry.db.find(
+      session,
+      where: (t) => t.entityId.equals(duplicateEntityId),
+    );
+    for (final w in dupWatch) {
+      final keepWatch = await WatchlistEntry.db.findFirstRow(
+        session,
+        where: (t) => t.entityId.equals(keepEntityId),
+      );
+      if (keepWatch != null) {
+        await WatchlistEntry.db.deleteRow(session, w);
+      } else {
+        await WatchlistEntry.db.updateRow(
+          session,
+          w.copyWith(entityId: keepEntityId),
+        );
+      }
+    }
+
+    // 4. Delete the merged duplicate entity row.
+    final dupEntity = await CanonicalEntity.db.findById(session, duplicateEntityId);
+    if (dupEntity != null) {
+      await CanonicalEntity.db.deleteRow(session, dupEntity);
+    }
+  }
+
+  /// Performs bounded live multi-hop corporate tree expansion around [entityId]
+  /// across GLEIF Level 2 parents/children and US SEC EDGAR Exhibit 21 subsidiaries.
+  Future<TreeExpansionSummaryDto> expandCorporateTree(
+    Session session, {
+    required UuidValue entityId,
+    required GleifConnector gleif,
+    required UsSecEdgarConnector secEdgar,
+    int maxDepth = 2,
+    int maxExpandedNodes = 12,
+  }) async {
+    final plan = EntityResolutionEngine.clampExpansionPlan(
+      requestedDepth: maxDepth,
+      requestedMaxNodes: maxExpandedNodes,
+    );
+
+    final entity = await CanonicalEntity.db.findById(session, entityId);
+    if (entity == null) {
+      return TreeExpansionSummaryDto(
+        focusEntityId: entityId,
+        expandedNodesCount: 0,
+        newEntitiesCount: 0,
+        newEdgesCount: 0,
+        sourcesUsed: const [],
+        note: 'Entity not found.',
+      );
+    }
+
+    final beforeEntities = await CanonicalEntity.db.count(session);
+    final beforeEdges = await OwnershipEdge.db.count(session);
+    final sourcesUsed = <String>{};
+
+    // Step 1: Cross-registry reconciliation (e.g., US SEC CIK <-> GLEIF LEI).
+    await reconcileCrossRegistryEntity(
+      session,
+      entityId: entityId,
+      gleif: gleif,
+      secEdgar: secEdgar,
+    );
+
+    // Step 2: Hydrate US SEC EDGAR subsidiaries if the focus entity has a CIK.
+    final focusCik = await EntityIdentifier.db.findFirstRow(
+      session,
+      where: (t) =>
+          t.entityId.equals(entityId) &
+          t.scheme.equals(IdentifierScheme.usCik),
+    );
+    if (focusCik != null) {
+      final normCik = IdentifierNormalizer.normalize(
+        country: 'US',
+        scheme: DomainIdentifierScheme.usCik,
+        value: focusCik.value,
+      );
+      if (normCik.isValid) {
+        final secResult = await secEdgar.lookupByIdentifier(
+          normCik,
+          includeRelationships: true,
+        );
+        if (secResult.entities.isNotEmpty || secResult.relationships.isNotEmpty) {
+          await ingestFetchResult(session, secResult);
+          sourcesUsed.add('US_SEC_EDGAR');
+        }
+      }
+    }
+
+    // Step 3: Bounded BFS over GLEIF Level 2 parents & children.
+    final queue = <({UuidValue id, int depth})>[(id: entityId, depth: 0)];
+    final visited = <UuidValue>{entityId};
+    var expandedNodesCount = 0;
+
+    while (queue.isNotEmpty && expandedNodesCount < plan.maxExpandedNodes) {
+      final current = queue.removeAt(0);
+      final leiRow = await EntityIdentifier.db.findFirstRow(
+        session,
+        where: (t) =>
+            t.entityId.equals(current.id) &
+            t.scheme.equals(IdentifierScheme.gleifLei),
+      );
+      if (leiRow != null) {
+        final normLei = IdentifierNormalizer.normalize(
+          country: 'GLOBAL',
+          scheme: DomainIdentifierScheme.gleifLei,
+          value: leiRow.value,
+        );
+        if (normLei.isValid) {
+          final relResult = await gleif.fetchRelationships(normLei);
+          if (relResult.entities.isNotEmpty ||
+              relResult.relationships.isNotEmpty) {
+            await ingestFetchResult(session, relResult);
+          }
+          expandedNodesCount++;
+          sourcesUsed.add('GLEIF');
+        }
+      }
+
+      if (current.depth < plan.maxDepth) {
+        final edges = await OwnershipEdge.db.find(
+          session,
+          where: (t) =>
+              t.sourceEntityId.equals(current.id) |
+              t.targetEntityId.equals(current.id),
+        );
+        for (final e in edges) {
+          final neighbor =
+              e.sourceEntityId == current.id ? e.targetEntityId : e.sourceEntityId;
+          if (visited.add(neighbor)) {
+            queue.add((id: neighbor, depth: current.depth + 1));
+          }
+        }
+      }
+    }
+
+    final afterEntities = await CanonicalEntity.db.count(session);
+    final afterEdges = await OwnershipEdge.db.count(session);
+    final newEntities =
+        afterEntities > beforeEntities ? afterEntities - beforeEntities : 0;
+    final newEdges = afterEdges > beforeEdges ? afterEdges - beforeEdges : 0;
+    final orderedSources = sourcesUsed.toList()..sort();
+
+    final note = expandedNodesCount == 0 && sourcesUsed.isEmpty
+        ? 'No live GLEIF LEI or US SEC CIK identifiers were available to expand.'
+        : 'Queried $expandedNodesCount live node${expandedNodesCount == 1 ? '' : 's'} (depth ≤ ${plan.maxDepth}) · +$newEntities new entit${newEntities == 1 ? 'y' : 'ies'} · +$newEdges new edge${newEdges == 1 ? '' : 's'}.';
+
+    return TreeExpansionSummaryDto(
+      focusEntityId: entityId,
+      expandedNodesCount: expandedNodesCount,
+      newEntitiesCount: newEntities,
+      newEdgesCount: newEdges,
+      sourcesUsed: orderedSources,
+      note: note,
+    );
+  }
 
   /// Returns a complete entity dossier with identifiers, source assertions, and direct edges.
   Future<EntityDossierDto?> getEntityDossier(

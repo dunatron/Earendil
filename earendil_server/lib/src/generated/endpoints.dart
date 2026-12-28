@@ -599,6 +599,52 @@ class Endpoints extends _is.EndpointDispatch {
                         csvContent: params['csvContent'],
                       ),
         ),
+        'reconcileCrossRegistryEntity': _is.MethodConnector(
+          name: 'reconcileCrossRegistryEntity',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .reconcileCrossRegistryEntity(
+                        session,
+                        entityId: params['entityId'],
+                      ),
+        ),
+        'expandCorporateTree': _is.MethodConnector(
+          name: 'expandCorporateTree',
+          params: {
+            'entityId': _is.ParameterDescription(
+              name: 'entityId',
+              type: _is.getType<_is.UuidValue>(),
+              nullable: false,
+            ),
+            'maxDepth': _is.ParameterDescription(
+              name: 'maxDepth',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['transparency'] as _iqj1mb4w.TransparencyEndpoint)
+                      .expandCorporateTree(
+                        session,
+                        entityId: params['entityId'],
+                        maxDepth: params['maxDepth'],
+                      ),
+        ),
         'findConnectionPaths': _is.MethodConnector(
           name: 'findConnectionPaths',
           params: {

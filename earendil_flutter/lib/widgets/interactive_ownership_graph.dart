@@ -3,7 +3,11 @@ import 'dart:math' as math;
 import 'package:earendil_client/earendil_client.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:zylvani_ui/zylvani_ui.dart';
+
+import '../services/browser_file_download.dart';
+import '../services/graph_svg_exporter.dart';
 
 /// Interactive pan/zoom layered directed graph for Earendil company & people
 /// ownership chains, UBO badges, UK PSC bands, and circular cross-shareholdings.
@@ -35,6 +39,10 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   double _lastViewportWidth = 640.0;
   double _lastViewportHeight = 420.0;
   UuidValue? _fittedForFocusId;
+  GraphEdgeFilter _fittedForFilter = GraphEdgeFilter.all;
+  GraphEdgeFilter _edgeFilter = GraphEdgeFilter.all;
+  UuidValue? _hoveredNodeId;
+  String? _svgExportFeedback;
 
   static const double _nodeWidth = 238;
   static const double _nodeHeight = 112;
@@ -48,8 +56,13 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id ||
         oldWidget.graph.asOf != widget.graph.asOf ||
-        oldWidget.graph.nodes.length != widget.graph.nodes.length) {
+        oldWidget.graph.nodes.length != widget.graph.nodes.length ||
+        oldWidget.graph.edges.length != widget.graph.edges.length) {
       _fittedForFocusId = null;
+      _hoveredNodeId = null;
+      if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id) {
+        _edgeFilter = GraphEdgeFilter.all;
+      }
     }
   }
 
@@ -76,7 +89,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     final scaleY = (viewportHeight - 68) / canvasHeight;
     final fitScale = math.min(1.0, math.min(scaleX, scaleY)).clamp(0.45, 1.0);
     final dx = math.max(0.0, (viewportWidth - canvasWidth * fitScale) / 2);
-    const dy = 36.0;
+    const dy = 34.0;
     final matrix = Matrix4.identity()
       ..setEntry(0, 3, dx)
       ..setEntry(1, 3, dy)
@@ -99,81 +112,87 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     );
   }
 
-  _GraphLayout _computeLayout(OwnershipGraphDto graph) {
+  void _selectFilter(GraphEdgeFilter next) {
+    if (_edgeFilter == next) return;
+    setState(() {
+      _edgeFilter = next;
+      _fittedForFocusId = null;
+    });
+  }
+
+  Future<void> _exportVectorSvg(bool isDark) async {
+    final svg = GraphSvgExporter.exportSvg(
+      graph: widget.graph,
+      isDark: isDark,
+      filter: _edgeFilter,
+    );
+    final slug = GraphSvgExporter.toFilenameSlug(
+      widget.graph.focusEntity.canonicalName,
+    );
+    final filename = '$slug-ownership-graph.svg';
+    final downloaded = downloadTextFile(
+      filename: filename,
+      content: svg,
+      mimeType: 'image/svg+xml;charset=utf-8',
+    );
+    if (!downloaded) {
+      try {
+        await Clipboard.setData(ClipboardData(text: svg));
+      } catch (_) {
+        // Ignore clipboard errors in restricted environments.
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _svgExportFeedback = downloaded ? 'SVG saved' : 'SVG copied';
+    });
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      if (mounted) {
+        setState(() => _svgExportFeedback = null);
+      }
+    });
+  }
+
+  _GraphLayout _computeLayout(
+    OwnershipGraphDto graph, {
+    required Map<UuidValue, int> rawLayer,
+    required List<OwnershipEdge> visibleEdges,
+  }) {
     final focusId = graph.focusEntity.id;
-    final nodeById = <UuidValue, CanonicalEntity>{
+    final allNodeById = <UuidValue, CanonicalEntity>{
       for (final n in graph.nodes)
         if (n.id != null) n.id!: n,
     };
-    if (focusId != null && !nodeById.containsKey(focusId)) {
-      nodeById[focusId] = graph.focusEntity;
+    if (focusId != null && !allNodeById.containsKey(focusId)) {
+      allNodeById[focusId] = graph.focusEntity;
     }
 
-    final rawLayer = <UuidValue, int>{};
-    if (focusId != null) {
-      rawLayer[focusId] = 0;
-
-      if (graph.focusEntity.entityKind == EntityKind.naturalPerson) {
-        final directCompanies = <UuidValue>{};
-        for (final edge in graph.edges) {
-          if (edge.sourceEntityId == focusId) {
-            rawLayer.putIfAbsent(edge.targetEntityId, () => 1);
-            directCompanies.add(edge.targetEntityId);
-          }
-        }
-        for (final edge in graph.edges) {
-          if (directCompanies.contains(edge.sourceEntityId) &&
-              !rawLayer.containsKey(edge.targetEntityId)) {
-            rawLayer[edge.targetEntityId] = 2;
-          }
-          if (directCompanies.contains(edge.targetEntityId) &&
-              !rawLayer.containsKey(edge.sourceEntityId)) {
-            rawLayer[edge.sourceEntityId] = 2;
-          }
-        }
-      } else {
-        var upFrontier = <UuidValue>{focusId};
-        for (var hop = 1; hop <= 3 && upFrontier.isNotEmpty; hop++) {
-          final next = <UuidValue>{};
-          for (final cur in upFrontier) {
-            for (final edge in graph.edges) {
-              if (edge.targetEntityId == cur &&
-                  !rawLayer.containsKey(edge.sourceEntityId)) {
-                rawLayer[edge.sourceEntityId] = -hop;
-                next.add(edge.sourceEntityId);
-              }
-            }
-          }
-          upFrontier = next;
-        }
-
-        var downFrontier = <UuidValue>{focusId};
-        for (var hop = 1; hop <= 2 && downFrontier.isNotEmpty; hop++) {
-          final next = <UuidValue>{};
-          for (final cur in downFrontier) {
-            for (final edge in graph.edges) {
-              if (edge.sourceEntityId == cur &&
-                  !rawLayer.containsKey(edge.targetEntityId)) {
-                rawLayer[edge.targetEntityId] = hop;
-                next.add(edge.targetEntityId);
-              }
-            }
-          }
-          downFrontier = next;
-        }
+    final visibleNodeIds = <UuidValue>{};
+    if (focusId != null) visibleNodeIds.add(focusId);
+    if (_edgeFilter == GraphEdgeFilter.all) {
+      visibleNodeIds.addAll(allNodeById.keys);
+    } else {
+      for (final e in visibleEdges) {
+        visibleNodeIds.add(e.sourceEntityId);
+        visibleNodeIds.add(e.targetEntityId);
       }
     }
 
-    for (final id in nodeById.keys) {
-      rawLayer.putIfAbsent(id, () => 1);
-    }
+    final nodeById = <UuidValue, CanonicalEntity>{
+      for (final id in visibleNodeIds)
+        if (allNodeById.containsKey(id)) id: allNodeById[id]!,
+    };
 
-    final sortedLayerKeys = rawLayer.values.toSet().toList()..sort();
+    final sortedLayerKeys = nodeById.keys
+        .map((id) => rawLayer[id] ?? 1)
+        .toSet()
+        .toList()
+      ..sort();
     final grouped = <int, List<CanonicalEntity>>{
       for (final k in sortedLayerKeys) k: <CanonicalEntity>[],
     };
     for (final entry in nodeById.entries) {
-      grouped[rawLayer[entry.key]!]!.add(entry.value);
+      grouped[rawLayer[entry.key] ?? 1]!.add(entry.value);
     }
 
     for (final list in grouped.values) {
@@ -195,7 +214,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     );
     final rowCount = math.max(1, sortedLayerKeys.length);
     final canvasHeight = math.max(
-      widget.height - 48,
+      widget.height - 96,
       _padY * 2 + rowCount * _nodeHeight + math.max(0, rowCount - 1) * _vGap,
     );
 
@@ -234,8 +253,43 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   Widget build(BuildContext context) {
     final colors = ZylvaniTheme.of(context).colors;
     final graph = widget.graph;
-    final layout = _computeLayout(graph);
     final focusId = graph.focusEntity.id;
+
+    final allNodeById = <UuidValue, CanonicalEntity>{
+      for (final n in graph.nodes)
+        if (n.id != null) n.id!: n,
+    };
+    if (focusId != null && !allNodeById.containsKey(focusId)) {
+      allNodeById[focusId] = graph.focusEntity;
+    }
+
+    final rawLayer = GraphSvgExporter.computeLayers(graph, allNodeById);
+    final ownershipEdges = GraphSvgExporter.filterEdges(
+      graph.edges,
+      GraphEdgeFilter.ownership,
+      rawLayer,
+    );
+    final officerEdges = GraphSvgExporter.filterEdges(
+      graph.edges,
+      GraphEdgeFilter.officers,
+      rawLayer,
+    );
+    final cycleEdges = GraphSvgExporter.filterEdges(
+      graph.edges,
+      GraphEdgeFilter.cycles,
+      rawLayer,
+    );
+    final visibleEdges = GraphSvgExporter.filterEdges(
+      graph.edges,
+      _edgeFilter,
+      rawLayer,
+    );
+
+    final layout = _computeLayout(
+      graph,
+      rawLayer: rawLayer,
+      visibleEdges: visibleEdges,
+    );
 
     final uboIds = <UuidValue>{
       for (final u in graph.ubos) u.ownerId,
@@ -256,25 +310,21 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
         ? const Color(0xFF93C5FD)
         : const Color(0xFF1D4ED8);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final vpW = constraints.maxWidth.isFinite ? constraints.maxWidth : 640.0;
-        final vpH = widget.height;
-        _lastViewportWidth = vpW;
-        _lastViewportHeight = vpH;
-        _lastCanvasWidth = layout.width;
-        _lastCanvasHeight = layout.height;
-        if (_fittedForFocusId != focusId) {
-          _fittedForFocusId = focusId;
-          _applyFitTransform(
-            viewportWidth: vpW,
-            viewportHeight: vpH,
-            canvasWidth: layout.width,
-            canvasHeight: layout.height,
-            updateState: false,
-          );
-        }
-        return Container(
+    // Inspected node summary for the relationship inspector pill.
+    final inspectedId =
+        (_hoveredNodeId != null && layout.nodeById.containsKey(_hoveredNodeId))
+            ? _hoveredNodeId
+            : focusId;
+    final inspectedNode =
+        inspectedId != null ? layout.nodeById[inspectedId] : null;
+    final incomingCount = inspectedId == null
+        ? 0
+        : visibleEdges.where((e) => e.targetEntityId == inspectedId).length;
+    final outgoingCount = inspectedId == null
+        ? 0
+        : visibleEdges.where((e) => e.sourceEntityId == inspectedId).length;
+
+    return Container(
       height: widget.height,
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
@@ -282,178 +332,400 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colors.border),
       ),
-      child: Stack(
+      child: Column(
         children: [
-          Positioned.fill(
-            child: InteractiveViewer(
-              transformationController: _transformController,
-              constrained: false,
-              boundaryMargin: const EdgeInsets.all(140),
-              minScale: 0.45,
-              maxScale: 2.0,
-              onInteractionEnd: (_) {
-                final scale = _transformController.value.getMaxScaleOnAxis();
-                if ((scale - _zoom).abs() > 0.01) {
-                  setState(() => _zoom = scale);
-                }
-              },
-              child: SizedBox(
-                width: layout.width,
-                height: layout.height,
-                child: Stack(
-                  clipBehavior: Clip.none,
+          // Top interactive toolbar: edge filter pills + Export SVG + zoom controls.
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              border: Border(bottom: BorderSide(color: colors.border)),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Positioned.fill(
-                      child: CustomPaint(
-                        painter: _OwnershipEdgePainter(
-                          edges: graph.edges,
-                          rects: layout.rects,
-                          layerByNode: layout.layerByNode,
-                          edgeColor: colors.textMuted.withValues(alpha: 0.65),
-                          accentColor: colors.accent,
-                          cycleColor: cycleColor,
-                          labelBgColor: colors.surface,
-                          labelBorderColor: colors.border,
-                          labelTextColor: colors.text,
-                          gridDotColor: colors.border.withValues(alpha: 0.45),
-                        ),
-                      ),
+                    _filterChip(
+                      colors,
+                      label: 'All (${graph.edges.length})',
+                      selected: _edgeFilter == GraphEdgeFilter.all,
+                      onTap: () => _selectFilter(GraphEdgeFilter.all),
                     ),
-                    for (final entry in layout.rects.entries)
-                      Positioned.fromRect(
-                        rect: entry.value,
-                        child: _buildNodeCard(
-                          colors: colors,
-                          node: layout.nodeById[entry.key]!,
-                          isFocus: entry.key == focusId,
-                          isUbo: uboIds.contains(entry.key),
-                          stake: stakeByOwner[entry.key],
-                          primaryIdentifier: primaryIdByEntity[entry.key],
-                          personBorderColor: personBorderColor,
-                        ),
-                      ),
+                    _filterChip(
+                      colors,
+                      label: 'Ownership (${ownershipEdges.length})',
+                      selected: _edgeFilter == GraphEdgeFilter.ownership,
+                      onTap: () => _selectFilter(GraphEdgeFilter.ownership),
+                    ),
+                    _filterChip(
+                      colors,
+                      label: 'Officers (${officerEdges.length})',
+                      selected: _edgeFilter == GraphEdgeFilter.officers,
+                      onTap: () => _selectFilter(GraphEdgeFilter.officers),
+                    ),
+                    _filterChip(
+                      colors,
+                      label: 'Cycles (${cycleEdges.length})',
+                      selected: _edgeFilter == GraphEdgeFilter.cycles,
+                      accentOverride: cycleEdges.isNotEmpty ? cycleColor : null,
+                      onTap: () => _selectFilter(GraphEdgeFilter.cycles),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 10,
-            left: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.border),
-              ),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _legendItem(
-                    colors,
-                    Icons.apartment_rounded,
-                    'Company',
-                    colors.textMuted,
-                  ),
-                  _legendItem(
-                    colors,
-                    Icons.person_outline_rounded,
-                    'Person',
-                    personBorderColor,
-                  ),
-                  _legendItem(
-                    colors,
-                    Icons.verified_user_outlined,
-                    'UBO ≥25%',
-                    colors.accent,
-                  ),
-                  if (graph.detectedCyclesCount > 0)
-                    _legendItem(
-                      colors,
-                      Icons.sync_problem_rounded,
-                      'Cycle (${graph.detectedCyclesCount})',
-                      cycleColor,
-                    ),
-                ],
-              ),
-            ),
-          ),
-          Positioned(
-            top: 10,
-            right: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _zoomBtn(
-                    colors,
-                    icon: Icons.remove_rounded,
-                    tooltip: 'Zoom out',
-                    onTap: () => _setZoom(_zoom - 0.15),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      '${(_zoom * 100).round()}%',
-                      style: TextStyle(
-                        color: colors.textMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    InkWell(
+                      onTap: () => _exportVectorSvg(isDark),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _svgExportFeedback != null
+                              ? colors.success.withValues(alpha: 0.14)
+                              : colors.bg,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _svgExportFeedback != null
+                                ? colors.success
+                                : colors.border,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _svgExportFeedback != null
+                                  ? Icons.check_rounded
+                                  : Icons.download_rounded,
+                              size: 13,
+                              color: _svgExportFeedback != null
+                                  ? colors.success
+                                  : colors.text,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _svgExportFeedback ?? 'Export SVG',
+                              style: TextStyle(
+                                color: _svgExportFeedback != null
+                                    ? colors.success
+                                    : colors.text,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  _zoomBtn(
-                    colors,
-                    icon: Icons.add_rounded,
-                    tooltip: 'Zoom in',
-                    onTap: () => _setZoom(_zoom + 0.15),
-                  ),
-                  _zoomBtn(
-                    colors,
-                    icon: Icons.center_focus_strong_rounded,
-                    tooltip: 'Reset view',
-                    onTap: _resetView,
-                  ),
-                  if (widget.onExpandFullscreen != null)
-                    _zoomBtn(
-                      colors,
-                      icon: Icons.open_in_full_rounded,
-                      tooltip: 'Expand fullscreen',
-                      onTap: widget.onExpandFullscreen!,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.bg,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: colors.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _zoomBtn(
+                            colors,
+                            icon: Icons.remove_rounded,
+                            tooltip: 'Zoom out',
+                            onTap: () => _setZoom(_zoom - 0.15),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              '${(_zoom * 100).round()}%',
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          _zoomBtn(
+                            colors,
+                            icon: Icons.add_rounded,
+                            tooltip: 'Zoom in',
+                            onTap: () => _setZoom(_zoom + 0.15),
+                          ),
+                          _zoomBtn(
+                            colors,
+                            icon: Icons.center_focus_strong_rounded,
+                            tooltip: 'Reset view',
+                            onTap: _resetView,
+                          ),
+                          if (widget.onExpandFullscreen != null)
+                            _zoomBtn(
+                              colors,
+                              icon: Icons.open_in_full_rounded,
+                              tooltip: 'Expand fullscreen',
+                              onTap: widget.onExpandFullscreen!,
+                            ),
+                        ],
+                      ),
                     ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ),
           ),
-          Positioned(
-            bottom: 8,
-            right: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(alpha: 0.88),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: colors.border),
-              ),
-              child: Text(
-                'Drag to pan · Pinch/scroll to zoom · Tap any node to focus',
-                style: TextStyle(color: colors.textMuted, fontSize: 10),
-              ),
+          // Interactive graph canvas.
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final vpW = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : 640.0;
+                final vpH = constraints.maxHeight.isFinite
+                    ? constraints.maxHeight
+                    : 360.0;
+                _lastViewportWidth = vpW;
+                _lastViewportHeight = vpH;
+                _lastCanvasWidth = layout.width;
+                _lastCanvasHeight = layout.height;
+                if (_fittedForFocusId != focusId ||
+                    _fittedForFilter != _edgeFilter) {
+                  _fittedForFocusId = focusId;
+                  _fittedForFilter = _edgeFilter;
+                  _applyFitTransform(
+                    viewportWidth: vpW,
+                    viewportHeight: vpH,
+                    canvasWidth: layout.width,
+                    canvasHeight: layout.height,
+                    updateState: false,
+                  );
+                }
+
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: InteractiveViewer(
+                        transformationController: _transformController,
+                        constrained: false,
+                        boundaryMargin: const EdgeInsets.all(140),
+                        minScale: 0.45,
+                        maxScale: 2.0,
+                        onInteractionEnd: (_) {
+                          final scale =
+                              _transformController.value.getMaxScaleOnAxis();
+                          if ((scale - _zoom).abs() > 0.01) {
+                            setState(() => _zoom = scale);
+                          }
+                        },
+                        child: SizedBox(
+                          width: layout.width,
+                          height: layout.height,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned.fill(
+                                child: CustomPaint(
+                                  painter: _OwnershipEdgePainter(
+                                    edges: visibleEdges,
+                                    rects: layout.rects,
+                                    layerByNode: layout.layerByNode,
+                                    edgeColor: colors.textMuted
+                                        .withValues(alpha: 0.65),
+                                    accentColor: colors.accent,
+                                    cycleColor: cycleColor,
+                                    labelBgColor: colors.surface,
+                                    labelBorderColor: colors.border,
+                                    labelTextColor: colors.text,
+                                    gridDotColor: colors.border
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                ),
+                              ),
+                              for (final entry in layout.rects.entries)
+                                Positioned.fromRect(
+                                  rect: entry.value,
+                                  child: MouseRegion(
+                                    onEnter: (_) => setState(
+                                      () => _hoveredNodeId = entry.key,
+                                    ),
+                                    onExit: (_) {
+                                      if (_hoveredNodeId == entry.key) {
+                                        setState(() => _hoveredNodeId = null);
+                                      }
+                                    },
+                                    child: _buildNodeCard(
+                                      colors: colors,
+                                      node: layout.nodeById[entry.key]!,
+                                      isFocus: entry.key == focusId,
+                                      isUbo: uboIds.contains(entry.key),
+                                      stake: stakeByOwner[entry.key],
+                                      primaryIdentifier:
+                                          primaryIdByEntity[entry.key],
+                                      personBorderColor: personBorderColor,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Subtle legend overlay.
+                    Positioned(
+                      top: 8,
+                      left: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surface.withValues(alpha: 0.90),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: colors.border),
+                        ),
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _legendItem(
+                              colors,
+                              Icons.apartment_rounded,
+                              'Company',
+                              colors.textMuted,
+                            ),
+                            _legendItem(
+                              colors,
+                              Icons.person_outline_rounded,
+                              'Person',
+                              personBorderColor,
+                            ),
+                            _legendItem(
+                              colors,
+                              Icons.verified_user_outlined,
+                              'UBO ≥25%',
+                              colors.accent,
+                            ),
+                            if (graph.detectedCyclesCount > 0)
+                              _legendItem(
+                                colors,
+                                Icons.sync_problem_rounded,
+                                'Cycle (${graph.detectedCyclesCount})',
+                                cycleColor,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // Relationship inspector & interaction hint strip.
+                    Positioned(
+                      bottom: 8,
+                      left: 10,
+                      right: 10,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (inspectedNode != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surface.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: colors.border),
+                              ),
+                              child: Text(
+                                '${inspectedId == focusId ? 'Focus' : 'Inspect'}: ${inspectedNode.canonicalName} · $incomingCount incoming · $outgoingCount outgoing',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.text,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          if (vpW >= 540)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surface.withValues(alpha: 0.88),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: colors.border),
+                              ),
+                              child: Text(
+                                'Drag to pan · Pinch/scroll to zoom · Tap any node to focus',
+                                style: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],
       ),
     );
-      },
+  }
+
+  Widget _filterChip(
+    ZylvaniSemanticColors colors, {
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    Color? accentOverride,
+  }) {
+    final activeColor = accentOverride ?? colors.accent;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? activeColor.withValues(alpha: 0.16) : colors.bg,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: selected ? activeColor : colors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? activeColor : colors.textMuted,
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 
@@ -545,7 +817,9 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
               Builder(
                 builder: (_) {
                   final isSyntheticPerson = primaryIdentifier != null &&
-                      primaryIdentifier.value.toUpperCase().startsWith('SANDBOXPERSON');
+                      primaryIdentifier.value
+                          .toUpperCase()
+                          .startsWith('SANDBOXPERSON');
                   final subtitleText = isSyntheticPerson
                       ? '${node.primaryJurisdiction} · Natural Person (Sandbox)'
                       : primaryIdentifier != null
@@ -632,7 +906,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
           style: TextStyle(
             color: colors.textMuted,
             fontSize: 10.5,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],
@@ -658,11 +932,12 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     );
   }
 
-  static String _fmtPct(double v) =>
-      v == v.roundToDouble() ? '${v.toInt()}%' : '${v.toStringAsFixed(1)}%';
-
-  static String _fmtRange(double min, double max) =>
-      (max - min).abs() < 0.05 ? _fmtPct(max) : '${_fmtPct(min)}–${_fmtPct(max)}';
+  static String _fmtRange(double min, double max) {
+    String fmt(double v) =>
+        v == v.roundToDouble() ? '${v.toInt()}%' : '${v.toStringAsFixed(1)}%';
+    if ((max - min).abs() < 0.05) return fmt(max);
+    return '${fmt(min)}–${fmt(max)}';
+  }
 }
 
 class _GraphLayout {
@@ -909,3 +1184,4 @@ class _OwnershipEdgePainter extends CustomPainter {
       oldDelegate.rects != rects ||
       oldDelegate.edgeColor != edgeColor;
 }
+

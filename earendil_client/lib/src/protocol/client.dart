@@ -13,6 +13,8 @@
 import 'dart:async' as _ida;
 import 'package:earendil_client/src/protocol/asic_ingest_summary_dto.dart'
     as _i6o4e1yh;
+import 'package:earendil_client/src/protocol/canonical_entity.dart'
+    as _it0asdf0;
 import 'package:earendil_client/src/protocol/connection_path_dto.dart'
     as _iayontls;
 import 'package:earendil_client/src/protocol/connector_status_dto.dart'
@@ -34,6 +36,8 @@ import 'package:earendil_client/src/protocol/ownership_graph_dto.dart'
     as _im7s8jml;
 import 'package:earendil_client/src/protocol/transparency_stats_dto.dart'
     as _izquwc6v;
+import 'package:earendil_client/src/protocol/tree_expansion_summary_dto.dart'
+    as _iwvoplxt;
 import 'package:earendil_client/src/protocol/watchlist_item_dto.dart'
     as _ikr827ze;
 import 'package:http/http.dart' as _i85jenna;
@@ -495,6 +499,30 @@ class EndpointTransparency extends _isc.EndpointRef {
     'transparency',
     'ingestAuAsicCsv',
     {'csvContent': csvContent},
+  );
+
+  /// Reconciles cross-registry identifiers (e.g., US SEC CIK <-> GLEIF LEI) onto
+  /// the same canonical entity and safely merges any duplicate record.
+  _ida.Future<_it0asdf0.CanonicalEntity?> reconcileCrossRegistryEntity({
+    required _isc.UuidValue entityId,
+  }) => caller.callServerEndpoint<_it0asdf0.CanonicalEntity?>(
+    'transparency',
+    'reconcileCrossRegistryEntity',
+    {'entityId': entityId},
+  );
+
+  /// Performs bounded live multi-hop corporate tree expansion across GLEIF Level 2
+  /// and US SEC EDGAR Exhibit 21 filings, persisting discovered entities & edges.
+  _ida.Future<_iwvoplxt.TreeExpansionSummaryDto> expandCorporateTree({
+    required _isc.UuidValue entityId,
+    required int maxDepth,
+  }) => caller.callServerEndpoint<_iwvoplxt.TreeExpansionSummaryDto>(
+    'transparency',
+    'expandCorporateTree',
+    {
+      'entityId': entityId,
+      'maxDepth': maxDepth,
+    },
   );
 
   /// Finds shortest connection paths between two entities ("How are A & B connected?").
