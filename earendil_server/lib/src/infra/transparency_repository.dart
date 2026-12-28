@@ -6,6 +6,8 @@ import '../connectors/au_asic_connector.dart';
 import '../connectors/connector_registry.dart';
 import '../connectors/gleif_connector.dart';
 import '../connectors/us_sec_edgar_connector.dart';
+import '../connectors/us_ofac_sdn_connector.dart';
+import '../domain/screening/sanctions_screening_engine.dart';
 import '../domain/export/bods_v04_exporter.dart';
 import '../connectors/registry_connector.dart';
 import '../connectors/sandbox_transparency_fixtures.dart';
@@ -1357,6 +1359,185 @@ class TransparencyRepository {
       ),
     );
     return true;
+  }
+
+  /// Updates the investigator note for an existing watchlist entry.
+  /// If the entity is not yet watched, adds it with the given note.
+  Future<WatchlistItemDto?> updateWatchlistNote(
+    Session session, {
+    required UuidValue entityId,
+    String? note,
+  }) async {
+    final cleanedNote =
+        (note == null || note.trim().isEmpty) ? null : note.trim();
+    var entry = await WatchlistEntry.db.findFirstRow(
+      session,
+      where: (t) => t.entityId.equals(entityId),
+    );
+    if (entry == null) {
+      final currentCount = await _countAssertionsForEntity(session, entityId);
+      entry = await WatchlistEntry.db.insertRow(
+        session,
+        WatchlistEntry(
+          entityId: entityId,
+          note: cleanedNote,
+          lastObservedAssertionCount: currentCount,
+          createdAt: DateTime.now().toUtc(),
+        ),
+      );
+    } else {
+      entry = await WatchlistEntry.db.updateRow(
+        session,
+        entry.copyWith(note: cleanedNote),
+      );
+    }
+
+    final entity = await CanonicalEntity.db.findById(session, entityId);
+    if (entity == null) return null;
+    final redacted = _redactEntity(entity);
+    final idents = await EntityIdentifier.db.find(
+      session,
+      where: (t) => t.entityId.equals(entityId),
+    );
+    final primaryId = idents.isEmpty
+        ? null
+        : idents
+            .firstWhere((i) => i.isPrimary, orElse: () => idents.first)
+            .value;
+    final currentCount = await _countAssertionsForEntity(
+      session,
+      entityId,
+      idents: idents,
+    );
+    return WatchlistItemDto(
+      id: entry.id!,
+      entityId: entry.entityId,
+      canonicalName: redacted.canonicalName,
+      entityKind: redacted.entityKind,
+      primaryJurisdiction: redacted.primaryJurisdiction,
+      primaryIdentifier: primaryId,
+      note: entry.note,
+      lastObservedAssertionCount: entry.lastObservedAssertionCount,
+      currentAssertionCount: currentCount,
+      createdAt: entry.createdAt,
+    );
+  }
+
+  /// Screens the focused entity and all connected nodes in its active ownership
+  /// & officer graph against the live US Treasury OFAC SDN list.
+  Future<SanctionsScreeningResultDto> screenEntitySanctions(
+    Session session, {
+    required UuidValue entityId,
+    required UsOfacSdnConnector ofacConnector,
+  }) async {
+    final index = await ofacConnector.getIndex();
+    final graph = await getOwnershipGraph(
+      session,
+      entityId: entityId,
+      maxDepth: 4,
+    );
+    final focus = await CanonicalEntity.db.findById(session, entityId);
+    final entitiesToScreen = <UuidValue, CanonicalEntity>{};
+    if (focus != null) {
+      entitiesToScreen[focus.id!] = focus;
+    }
+    if (graph != null) {
+      for (final node in graph.nodes) {
+        if (node.id != null) {
+          entitiesToScreen[node.id!] = node;
+        }
+      }
+    }
+
+    final matches = <SanctionsMatchDto>[];
+    for (final entity in entitiesToScreen.values) {
+      if (entity.privacySuppressed) continue;
+      final hits = SanctionsScreeningEngine.screenName(
+        index: index,
+        queryName: entity.canonicalName,
+        entityId: entity.id?.toString(),
+        isNaturalPerson: entity.entityKind == EntityKind.naturalPerson,
+        allowDistinctiveSingleToken: false,
+        maxMatches: 5,
+      );
+      for (final h in hits) {
+        matches.add(
+          SanctionsMatchDto(
+            matchedEntityId: entity.id,
+            matchedEntityName: h.matchedEntityName,
+            sdnUid: h.sdnUid,
+            sdnName: h.sdnName,
+            sdnType: h.sdnType,
+            program: h.program,
+            remarks: h.remarks,
+            matchType: h.matchType,
+            confidence: h.confidence,
+          ),
+        );
+      }
+    }
+
+    matches.sort((a, b) => b.confidence.compareTo(a.confidence));
+
+    return SanctionsScreeningResultDto(
+      queryLabel: focus?.canonicalName ?? entityId.toString(),
+      screenedEntitiesCount: entitiesToScreen.length,
+      totalSdnEntries: index.totalEntries,
+      listSha256: index.listSha256,
+      licenseId: ofacConnector.licenseId,
+      sourceUrl: index.sourceUrl,
+      checkedAt: DateTime.now().toUtc(),
+      isClear: matches.isEmpty,
+      matches: matches,
+    );
+  }
+
+  /// Screens any arbitrary company or natural-person name against the live
+  /// US Treasury OFAC SDN list.
+  Future<SanctionsScreeningResultDto> screenAdHocName(
+    Session session, {
+    required String queryName,
+    required UsOfacSdnConnector ofacConnector,
+  }) async {
+    final trimmed = queryName.trim();
+    final index = await ofacConnector.getIndex();
+    final hits = trimmed.length < 3
+        ? const <SanctionsMatchRecord>[]
+        : SanctionsScreeningEngine.screenName(
+            index: index,
+            queryName: trimmed,
+            isNaturalPerson: false,
+            allowDistinctiveSingleToken: true,
+            maxMatches: 12,
+          );
+
+    final matches = hits
+        .map(
+          (h) => SanctionsMatchDto(
+            matchedEntityId: null,
+            matchedEntityName: h.matchedEntityName,
+            sdnUid: h.sdnUid,
+            sdnName: h.sdnName,
+            sdnType: h.sdnType,
+            program: h.program,
+            remarks: h.remarks,
+            matchType: h.matchType,
+            confidence: h.confidence,
+          ),
+        )
+        .toList();
+
+    return SanctionsScreeningResultDto(
+      queryLabel: trimmed,
+      screenedEntitiesCount: trimmed.isEmpty ? 0 : 1,
+      totalSdnEntries: index.totalEntries,
+      listSha256: index.listSha256,
+      licenseId: ofacConnector.licenseId,
+      sourceUrl: index.sourceUrl,
+      checkedAt: DateTime.now().toUtc(),
+      isClear: matches.isEmpty,
+      matches: matches,
+    );
   }
 
   Future<int> _countAssertionsForEntity(

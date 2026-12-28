@@ -1,0 +1,11 @@
+class: SanctionsScreeningResultDto
+fields:
+  queryLabel: String
+  screenedEntitiesCount: int
+  totalSdnEntries: int
+  listSha256: String
+  licenseId: String
+  sourceUrl: String
+  checkedAt: DateTime
+  isClear: bool
+  matches: List<SanctionsMatchDto>

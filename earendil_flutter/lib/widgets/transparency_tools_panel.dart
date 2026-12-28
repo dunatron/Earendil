@@ -3,11 +3,12 @@ import 'package:earendil_client/earendil_client.dart';
 import 'package:flutter/material.dart';
 import 'package:zylvani_ui/zylvani_ui.dart';
 
-/// Compact 4-tab investigator workspace for:
-/// 1. PostgreSQL-backed Watchlist (tracked companies & people)
+/// Compact 5-tab investigator workspace for:
+/// 1. PostgreSQL-backed Watchlist with editable investigator notes
 /// 2. Shortest-Path Connection Finder ("How are A & B connected?")
-/// 3. Live multi-jurisdiction identifier checksum validator
-/// 4. AU ASIC bulk CSV importer (CC-BY-4.0 SHA-256 provenance)
+/// 3. Live US Treasury OFAC SDN Sanctions Screening (US Public Domain)
+/// 4. Live multi-jurisdiction identifier checksum validator
+/// 5. AU ASIC bulk CSV importer (CC-BY-4.0 SHA-256 provenance)
 class TransparencyToolsPanel extends StatefulWidget {
   const TransparencyToolsPanel({
     super.key,
@@ -15,6 +16,7 @@ class TransparencyToolsPanel extends StatefulWidget {
     required this.watchlist,
     required this.onSelectEntity,
     required this.onToggleWatch,
+    required this.onUpdateWatchlistNote,
     required this.onAsicIngested,
     this.asOf,
     this.knownEntities = const [],
@@ -26,6 +28,8 @@ class TransparencyToolsPanel extends StatefulWidget {
   final List<WatchlistItemDto> watchlist;
   final ValueChanged<UuidValue> onSelectEntity;
   final ValueChanged<UuidValue> onToggleWatch;
+  final Future<void> Function(UuidValue entityId, String? note)
+      onUpdateWatchlistNote;
   final VoidCallback onAsicIngested;
   final DateTime? asOf;
   final List<EntitySearchResultDto> knownEntities;
@@ -37,7 +41,18 @@ class TransparencyToolsPanel extends StatefulWidget {
 }
 
 class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
-  int _activeTab = 0; // 0 = Watchlist, 1 = Find Connection, 2 = Verify ID, 3 = Import ASIC CSV
+  int _activeTab = 0; // 0 = Watchlist, 1 = Find Connection, 2 = Sanctions Check, 3 = Verify ID, 4 = Import ASIC CSV
+
+  // Watchlist inline note editor state
+  UuidValue? _editingNoteEntityId;
+  final TextEditingController _noteController = TextEditingController();
+  bool _isSavingNote = false;
+
+  // Live OFAC SDN Sanctions Check state
+  final TextEditingController _sanctionsController = TextEditingController();
+  SanctionsScreeningResultDto? _sanctionsResult;
+  String? _sanctionsError;
+  bool _isScreeningSanctions = false;
 
   // Connection finder state
   List<CanonicalEntity> _pickerEntities = const [];
@@ -249,6 +264,8 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
 
   @override
   void dispose() {
+    _noteController.dispose();
+    _sanctionsController.dispose();
     _idController.dispose();
     _csvController.dispose();
     super.dispose();
@@ -388,12 +405,18 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
                   _tabChip(
                     colors,
                     index: 2,
+                    icon: Icons.gpp_good_outlined,
+                    label: 'Sanctions Check',
+                  ),
+                  _tabChip(
+                    colors,
+                    index: 3,
                     icon: Icons.verified_outlined,
                     label: 'Verify ID',
                   ),
                   _tabChip(
                     colors,
-                    index: 3,
+                    index: 4,
                     icon: Icons.upload_file_outlined,
                     label: 'Import AU ASIC CSV',
                   ),
@@ -407,6 +430,8 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
           else if (_activeTab == 1)
             _buildFindConnectionTab(colors)
           else if (_activeTab == 2)
+            _buildSanctionsCheckTab(colors)
+          else if (_activeTab == 3)
             _buildVerifyIdTab(colors)
           else
             _buildAsicCsvTab(colors),
@@ -479,67 +504,500 @@ class _TransparencyToolsPanelState extends State<TransparencyToolsPanel> {
       children: [
         for (final item in widget.watchlist)
           Container(
-            width: 340,
+            width: 356,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: colors.bg,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.border),
+              border: Border.all(
+                color: _editingNoteEntityId == item.entityId
+                    ? colors.accent
+                    : colors.border,
+              ),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  item.entityKind == EntityKind.naturalPerson
-                      ? Icons.person_outline_rounded
-                      : Icons.apartment_rounded,
-                  size: 18,
-                  color: colors.accent,
+                Row(
+                  children: [
+                    Icon(
+                      item.entityKind == EntityKind.naturalPerson
+                          ? Icons.person_outline_rounded
+                          : Icons.apartment_rounded,
+                      size: 18,
+                      color: colors.accent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => widget.onSelectEntity(item.entityId),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.canonicalName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.text,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${item.primaryJurisdiction}'
+                              '${item.primaryIdentifier != null ? " · ${item.primaryIdentifier}" : ""}'
+                              ' · ${item.currentAssertionCount} assertion${item.currentAssertionCount == 1 ? "" : "s"}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Edit investigator note',
+                      icon: Icon(
+                        Icons.edit_note_rounded,
+                        size: 18,
+                        color: item.note != null && item.note!.isNotEmpty
+                            ? colors.accent
+                            : colors.textMuted,
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          if (_editingNoteEntityId == item.entityId) {
+                            _editingNoteEntityId = null;
+                          } else {
+                            _editingNoteEntityId = item.entityId;
+                            _noteController.text = item.note ?? '';
+                          }
+                        });
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Remove from watchlist',
+                      icon: Icon(
+                        Icons.bookmark_remove_outlined,
+                        size: 17,
+                        color: colors.textMuted,
+                      ),
+                      onPressed: () => widget.onToggleWatch(item.entityId),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: InkWell(
-                    onTap: () => widget.onSelectEntity(item.entityId),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.canonicalName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.text,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
+                if (_editingNoteEntityId == item.entityId) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _noteController,
+                          autofocus: true,
+                          style: TextStyle(color: colors.text, fontSize: 12),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: 'Add investigator note…',
+                            hintStyle: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 12,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 8,
+                            ),
+                            filled: true,
+                            fillColor: colors.surface,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(6),
+                              borderSide: BorderSide(color: colors.border),
+                            ),
+                          ),
+                          onSubmitted: (_) => _saveWatchlistNote(item.entityId),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: _isSavingNote
+                            ? null
+                            : () => _saveWatchlistNote(item.entityId),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.accent,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _isSavingNote ? 'Saving…' : 'Save',
+                            style: TextStyle(
+                              color: (Theme.of(context).brightness == Brightness.dark ? colors.bg : Colors.white),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${item.primaryJurisdiction}'
-                          '${item.primaryIdentifier != null ? " · ${item.primaryIdentifier}" : ""}'
-                          ' · ${item.currentAssertionCount} assertion${item.currentAssertionCount == 1 ? "" : "s"}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 11.5,
+                      ),
+                    ],
+                  ),
+                ] else if (item.note != null && item.note!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: colors.accent.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.sticky_note_2_outlined,
+                          size: 13,
+                          color: colors.accent,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            item.note!,
+                            style: TextStyle(
+                              color: colors.text,
+                              fontSize: 11.5,
+                              height: 1.35,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Remove from watchlist',
-                  icon: Icon(
-                    Icons.bookmark_remove_outlined,
-                    size: 17,
-                    color: colors.textMuted,
-                  ),
-                  onPressed: () => widget.onToggleWatch(item.entityId),
-                ),
+                ],
               ],
             ),
           ),
+      ],
+    );
+  }
+
+  Future<void> _saveWatchlistNote(UuidValue entityId) async {
+    setState(() => _isSavingNote = true);
+    try {
+      await widget.onUpdateWatchlistNote(entityId, _noteController.text);
+      if (mounted) {
+        setState(() {
+          _editingNoteEntityId = null;
+          _isSavingNote = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isSavingNote = false);
+    }
+  }
+
+  Future<void> _runAdHocSanctionsCheck([String? preset]) async {
+    final query = (preset ?? _sanctionsController.text).trim();
+    if (preset != null) {
+      _sanctionsController.text = preset;
+    }
+    if (query.length < 3) {
+      setState(() {
+        _sanctionsError = 'Enter at least 3 characters to screen against OFAC SDN.';
+      });
+      return;
+    }
+    setState(() {
+      _isScreeningSanctions = true;
+      _sanctionsError = null;
+    });
+    try {
+      final result = await widget.client.transparency.screenAdHocName(
+        queryName: query,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sanctionsResult = result;
+        _isScreeningSanctions = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sanctionsError = 'OFAC SDN screening failed: $e';
+        _isScreeningSanctions = false;
+      });
+    }
+  }
+
+  Widget _buildSanctionsCheckTab(ZylvaniSemanticColors colors) {
+    final result = _sanctionsResult;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dangerTint = isDark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Screen any company or natural-person name live against the official US Treasury OFAC Specially Designated Nationals (SDN) publication (US Public Domain, SHA-256 verified, 24h in-memory index).',
+          style: TextStyle(color: colors.textMuted, fontSize: 12.5, height: 1.4),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Try live examples:',
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            for (final sample in const [
+              ('Apple Inc. (Clear)', 'Apple Inc.'),
+              ('SBERBANK (SDN)', 'SBERBANK'),
+              ('PDVSA (SDN)', 'PDVSA'),
+            ])
+              InkWell(
+                onTap: _isScreeningSanctions
+                    ? null
+                    : () => _runAdHocSanctionsCheck(sample.$2),
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.bg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Text(
+                    sample.$1,
+                    style: TextStyle(
+                      color: colors.text,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _sanctionsController,
+                style: TextStyle(color: colors.text, fontSize: 13),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Enter company or individual name (e.g. SBERBANK, Apple Inc.)',
+                  hintStyle: TextStyle(color: colors.textMuted, fontSize: 12.5),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  filled: true,
+                  fillColor: colors.bg,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: colors.border),
+                  ),
+                ),
+                onSubmitted: (_) => _runAdHocSanctionsCheck(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            InkWell(
+              onTap: _isScreeningSanctions ? null : () => _runAdHocSanctionsCheck(),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.accent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_isScreeningSanctions)
+                      SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: (Theme.of(context).brightness == Brightness.dark ? colors.bg : Colors.white),
+                        ),
+                      )
+                    else
+                      Icon(
+                        Icons.gpp_good_outlined,
+                        size: 15,
+                        color: (Theme.of(context).brightness == Brightness.dark ? colors.bg : Colors.white),
+                      ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _isScreeningSanctions ? 'Screening…' : 'Screen OFAC SDN',
+                      style: TextStyle(
+                        color: (Theme.of(context).brightness == Brightness.dark ? colors.bg : Colors.white),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_sanctionsError != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _sanctionsError!,
+            style: TextStyle(color: dangerTint, fontSize: 12),
+          ),
+        ],
+        if (result != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: (result.isClear ? colors.success : dangerTint)
+                  .withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: (result.isClear ? colors.success : dangerTint)
+                    .withValues(alpha: 0.50),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Icon(
+                      result.isClear
+                          ? Icons.verified_user_rounded
+                          : Icons.warning_amber_rounded,
+                      size: 17,
+                      color: result.isClear ? colors.success : dangerTint,
+                    ),
+                    Text(
+                      result.isClear
+                          ? 'OFAC SDN: Clear for "${result.queryLabel}"'
+                          : 'OFAC SDN: ${result.matches.length} match${result.matches.length == 1 ? '' : 'es'} for "${result.queryLabel}"',
+                      style: TextStyle(
+                        color: result.isClear ? colors.success : dangerTint,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Screened against ${result.totalSdnEntries} live US Treasury SDN entries · License: ${result.licenseId} · List SHA-256: ${result.listSha256.substring(0, 14)}…',
+                  style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+                ),
+                if (result.matches.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  for (final m in result.matches.take(6))
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: colors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                m.sdnName,
+                                style: TextStyle(
+                                  color: colors.text,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: dangerTint.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'UID ${m.sdnUid} · ${m.sdnType.toUpperCase()} · ${(m.confidence * 100).round()}%',
+                                  style: TextStyle(
+                                    color: dangerTint,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Program: ${m.program} · Match: ${m.matchType}',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (m.remarks != null && m.remarks!.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              m.remarks!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

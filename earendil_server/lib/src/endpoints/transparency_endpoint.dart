@@ -187,6 +187,45 @@ class TransparencyEndpoint extends Endpoint {
     );
   }
 
+  /// Updates the investigator note on a watched entity in PostgreSQL.
+  Future<WatchlistItemDto?> updateWatchlistNote(
+    Session session, {
+    required UuidValue entityId,
+    String? note,
+  }) async {
+    return _repository.updateWatchlistNote(
+      session,
+      entityId: entityId,
+      note: note,
+    );
+  }
+
+  /// Screens an entity and all connected UBOs, officers, and subsidiaries in
+  /// its active ownership graph against the live US Treasury OFAC SDN list.
+  Future<SanctionsScreeningResultDto> screenEntitySanctions(
+    Session session, {
+    required UuidValue entityId,
+  }) async {
+    return _repository.screenEntitySanctions(
+      session,
+      entityId: entityId,
+      ofacConnector: _connectors.usOfacSdn,
+    );
+  }
+
+  /// Screens any arbitrary company or natural-person name against the live
+  /// US Treasury OFAC SDN list.
+  Future<SanctionsScreeningResultDto> screenAdHocName(
+    Session session, {
+    required String queryName,
+  }) async {
+    return _repository.screenAdHocName(
+      session,
+      queryName: queryName,
+      ofacConnector: _connectors.usOfacSdn,
+    );
+  }
+
   /// Parses and ingests an AU ASIC bulk CSV snapshot with CC-BY-4.0 SHA-256 provenance.
   Future<AsicIngestSummaryDto> ingestAuAsicCsv(
     Session session, {

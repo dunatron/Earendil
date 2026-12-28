@@ -47,6 +47,8 @@ import 'ownership_graph_dto.dart' as _i07c12oe;
 import 'ownership_stake_dto.dart' as _ie0mmp60;
 import 'person_company_link_dto.dart' as _irue1m28;
 import 'relationship_type.dart' as _iawv9y9m;
+import 'sanctions_match_dto.dart' as _ifj5fb5b;
+import 'sanctions_screening_result_dto.dart' as _iphcd0ma;
 import 'shared_connection_dto.dart' as _iy242emr;
 import 'source_assertion.dart' as _in4dgkw1;
 import 'transparency_stats_dto.dart' as _iveix5um;
@@ -75,6 +77,8 @@ export 'ownership_graph_dto.dart';
 export 'ownership_stake_dto.dart';
 export 'person_company_link_dto.dart';
 export 'relationship_type.dart';
+export 'sanctions_match_dto.dart';
+export 'sanctions_screening_result_dto.dart';
 export 'shared_connection_dto.dart';
 export 'source_assertion.dart';
 export 'transparency_stats_dto.dart';
@@ -117,6 +121,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ie0mmp60.OwnershipStakeDto>,
           _is.getType<_irue1m28.PersonCompanyLinkDto>,
           _is.getType<_iawv9y9m.RelationshipType>,
+          _is.getType<_ifj5fb5b.SanctionsMatchDto>,
+          _is.getType<_iphcd0ma.SanctionsScreeningResultDto>,
           _is.getType<_iy242emr.SharedConnectionDto>,
           _is.getType<_in4dgkw1.SourceAssertion>,
           _is.getType<_iveix5um.TransparencyStatsDto>,
@@ -145,6 +151,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ie0mmp60.OwnershipStakeDto?>,
           _is.getType<_irue1m28.PersonCompanyLinkDto?>,
           _is.getType<_iawv9y9m.RelationshipType?>,
+          _is.getType<_ifj5fb5b.SanctionsMatchDto?>,
+          _is.getType<_iphcd0ma.SanctionsScreeningResultDto?>,
           _is.getType<_iy242emr.SharedConnectionDto?>,
           _is.getType<_in4dgkw1.SourceAssertion?>,
           _is.getType<_iveix5um.TransparencyStatsDto?>,
@@ -163,6 +171,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_ixd3sbra.OfficerAppointmentDto>>,
           _is.getType<List<_irue1m28.PersonCompanyLinkDto>>,
           _is.getType<List<_iy242emr.SharedConnectionDto>>,
+          _is.getType<List<_ifj5fb5b.SanctionsMatchDto>>,
           _is.getType<List<_iqvt3mci.EntitySearchResultDto>>,
           _is.getType<List<_i1fpz4ve.WatchlistItemDto>>,
           _is.getType<List<_i2qdnw0g.ConnectionPathDto>>,
@@ -196,6 +205,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'OwnershipStakeDto',
           'PersonCompanyLinkDto',
           'RelationshipType',
+          'SanctionsMatchDto',
+          'SanctionsScreeningResultDto',
           'SharedConnectionDto',
           'SourceAssertion',
           'TransparencyStatsDto',
@@ -943,6 +954,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _iawv9y9m.RelationshipType) {
       return _iawv9y9m.RelationshipType.fromJson(data) as T;
     }
+    if (t == _ifj5fb5b.SanctionsMatchDto) {
+      return _ifj5fb5b.SanctionsMatchDto.fromJson(data) as T;
+    }
+    if (t == _iphcd0ma.SanctionsScreeningResultDto) {
+      return _iphcd0ma.SanctionsScreeningResultDto.fromJson(data) as T;
+    }
     if (t == _iy242emr.SharedConnectionDto) {
       return _iy242emr.SharedConnectionDto.fromJson(data) as T;
     }
@@ -1059,6 +1076,16 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _iawv9y9m.RelationshipType.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_ifj5fb5b.SanctionsMatchDto?>()) {
+      return (data != null ? _ifj5fb5b.SanctionsMatchDto.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iphcd0ma.SanctionsScreeningResultDto?>()) {
+      return (data != null
+              ? _iphcd0ma.SanctionsScreeningResultDto.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == _is.getType<_iy242emr.SharedConnectionDto?>()) {
       return (data != null
               ? _iy242emr.SharedConnectionDto.fromJson(data)
@@ -1156,6 +1183,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ifj5fb5b.SanctionsMatchDto>) {
+      return (data as List)
+              .map((e) => deserialize<_ifj5fb5b.SanctionsMatchDto>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iqvt3mci.EntitySearchResultDto>) {
       return (data as List)
               .map((e) => deserialize<_iqvt3mci.EntitySearchResultDto>(e))
@@ -1217,6 +1250,8 @@ class Protocol extends _is.DatabaseSerializationManager
       _ie0mmp60.OwnershipStakeDto => 'OwnershipStakeDto',
       _irue1m28.PersonCompanyLinkDto => 'PersonCompanyLinkDto',
       _iawv9y9m.RelationshipType => 'RelationshipType',
+      _ifj5fb5b.SanctionsMatchDto => 'SanctionsMatchDto',
+      _iphcd0ma.SanctionsScreeningResultDto => 'SanctionsScreeningResultDto',
       _iy242emr.SharedConnectionDto => 'SharedConnectionDto',
       _in4dgkw1.SourceAssertion => 'SourceAssertion',
       _iveix5um.TransparencyStatsDto => 'TransparencyStatsDto',
@@ -1281,6 +1316,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'PersonCompanyLinkDto';
       case _iawv9y9m.RelationshipType():
         return 'RelationshipType';
+      case _ifj5fb5b.SanctionsMatchDto():
+        return 'SanctionsMatchDto';
+      case _iphcd0ma.SanctionsScreeningResultDto():
+        return 'SanctionsScreeningResultDto';
       case _iy242emr.SharedConnectionDto():
         return 'SharedConnectionDto';
       case _in4dgkw1.SourceAssertion():
@@ -1384,6 +1423,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'RelationshipType') {
       return deserialize<_iawv9y9m.RelationshipType>(data['data']);
+    }
+    if (dataClassName == 'SanctionsMatchDto') {
+      return deserialize<_ifj5fb5b.SanctionsMatchDto>(data['data']);
+    }
+    if (dataClassName == 'SanctionsScreeningResultDto') {
+      return deserialize<_iphcd0ma.SanctionsScreeningResultDto>(data['data']);
     }
     if (dataClassName == 'SharedConnectionDto') {
       return deserialize<_iy242emr.SharedConnectionDto>(data['data']);

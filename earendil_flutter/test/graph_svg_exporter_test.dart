@@ -219,4 +219,81 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Claire Bennett'), findsOneWidget);
   });
+
+  group('Multi-row wrapped wide corporate tree layout', () {
+    test('wrapLayerRows chunks wide tiers into 4-column sub-rows', () {
+      final entities = List.generate(
+        10,
+        (i) => CanonicalEntity(
+          id: UuidValue.fromString(
+            '00000000-0000-4000-8000-0000000001${i.toString().padLeft(2, '0')}',
+          ),
+          canonicalName: 'Subsidiary ${i + 1} Pty Ltd',
+          primaryJurisdiction: 'US',
+          status: 'active',
+          entityKind: EntityKind.corporate,
+        ),
+      );
+      final rows = GraphSvgExporter.wrapLayerRows(entities);
+      expect(rows.length, 3);
+      expect(rows[0].length, 4);
+      expect(rows[1].length, 4);
+      expect(rows[2].length, 2);
+    });
+
+    test('exportSvg wraps a 10-subsidiary corporate tree into bounded width and multiple Y rows', () {
+      final parentId = UuidValue.fromString('00000000-0000-4000-8000-000000000001');
+      final parent = CanonicalEntity(
+        id: parentId,
+        canonicalName: 'Global Parent Corp.',
+        primaryJurisdiction: 'US',
+        status: 'active',
+        entityKind: EntityKind.corporate,
+      );
+      final subs = List.generate(
+        10,
+        (i) => CanonicalEntity(
+          id: UuidValue.fromString(
+            '00000000-0000-4000-8000-0000000002${i.toString().padLeft(2, '0')}',
+          ),
+          canonicalName: 'Sub Unit ${i + 1} Ltd',
+          primaryJurisdiction: 'US',
+          status: 'active',
+          entityKind: EntityKind.corporate,
+        ),
+      );
+      final edges = [
+        for (final s in subs)
+          OwnershipEdge(
+            sourceEntityId: parentId,
+            targetEntityId: s.id!,
+            relationshipType: RelationshipType.parentConsolidating,
+            assertionState: AssertionState.verified,
+            sourceAssertionId: UuidValue.fromString('00000000-0000-4000-8000-000000000999'),
+          ),
+      ];
+      final graph = OwnershipGraphDto(
+        focusEntity: parent,
+        asOf: DateTime.utc(2026, 12, 28),
+        personCompanies: const [],
+        sharedConnections: const [],
+        nodes: [parent, ...subs],
+        edges: edges,
+        identifiers: const [],
+        stakes: const [],
+        ubos: const [],
+        officers: const [],
+        detectedCyclesCount: 0,
+        isSandboxData: false,
+        provenanceRegistries: const ['gleif', 'us_sec_edgar'],
+      );
+      final svg = GraphSvgExporter.exportSvg(graph: graph, isDark: true);
+      final widthMatch = RegExp(r'width="(\d+)"').firstMatch(svg);
+      expect(widthMatch, isNotNull);
+      final svgWidth = int.parse(widthMatch!.group(1)!);
+      expect(svgWidth, lessThanOrEqualTo(1200));
+      expect(svg, contains('Global Parent Corp.'));
+      expect(svg, contains('Sub Unit 10 Ltd'));
+    });
+  });
 }

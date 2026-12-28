@@ -43,11 +43,15 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   GraphEdgeFilter _edgeFilter = GraphEdgeFilter.all;
   UuidValue? _hoveredNodeId;
   String? _svgExportFeedback;
+  final TextEditingController _nodeSearchController = TextEditingController();
+  String _nodeSearchQuery = '';
+  _GraphLayout? _lastLayout;
 
   static const double _nodeWidth = 238;
   static const double _nodeHeight = 112;
   static const double _hGap = 28;
-  static const double _vGap = 78;
+  static const double _vGap = 86;
+  static const double _subRowGap = 36;
   static const double _padX = 48;
   static const double _padY = 44;
 
@@ -62,20 +66,40 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
       _hoveredNodeId = null;
       if (oldWidget.graph.focusEntity.id != widget.graph.focusEntity.id) {
         _edgeFilter = GraphEdgeFilter.all;
+        _nodeSearchQuery = '';
+        _nodeSearchController.clear();
       }
     }
   }
 
   @override
   void dispose() {
+    _nodeSearchController.dispose();
     _transformController.dispose();
     super.dispose();
   }
 
   void _setZoom(double nextZoom) {
-    final clamped = nextZoom.clamp(0.45, 2.0);
+    final clamped = nextZoom.clamp(0.35, 2.0);
     setState(() => _zoom = clamped);
     _transformController.value = Matrix4.diagonal3Values(clamped, clamped, 1.0);
+  }
+
+  void _centerOnNode(UuidValue nodeId, _GraphLayout layout) {
+    final rect = layout.rects[nodeId];
+    if (rect == null) return;
+    final targetScale = math.max(_zoom, 0.78).clamp(0.55, 1.25);
+    final dx = (_lastViewportWidth / 2) - rect.center.dx * targetScale;
+    final dy = (_lastViewportHeight / 2) - rect.center.dy * targetScale;
+    final matrix = Matrix4.identity()
+      ..setEntry(0, 3, dx)
+      ..setEntry(1, 3, dy)
+      ..setEntry(0, 0, targetScale)
+      ..setEntry(1, 1, targetScale);
+    _transformController.value = matrix;
+    if (mounted) {
+      setState(() => _zoom = targetScale);
+    }
   }
 
   void _applyFitTransform({
@@ -87,7 +111,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
   }) {
     final scaleX = (viewportWidth - 16) / canvasWidth;
     final scaleY = (viewportHeight - 68) / canvasHeight;
-    final fitScale = math.min(1.0, math.min(scaleX, scaleY)).clamp(0.45, 1.0);
+    final fitScale = math.min(1.0, math.min(scaleX, scaleY)).clamp(0.38, 1.0);
     final dx = math.max(0.0, (viewportWidth - canvasWidth * fitScale) / 2);
     const dy = 34.0;
     final matrix = Matrix4.identity()
@@ -204,41 +228,50 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
       });
     }
 
-    final maxCols = grouped.values.fold<int>(
+    final wrappedTiers = <List<List<CanonicalEntity>>>[
+      for (final key in sortedLayerKeys)
+        GraphSvgExporter.wrapLayerRows(grouped[key]!),
+    ];
+    final maxCols = wrappedTiers.fold<int>(
       1,
-      (best, list) => math.max(best, list.length),
+      (best, subRows) => subRows.fold<int>(
+        best,
+        (b, r) => math.max(b, r.length),
+      ),
     );
     final canvasWidth = math.max(
       640.0,
       _padX * 2 + maxCols * _nodeWidth + math.max(0, maxCols - 1) * _hGap,
     );
-    final rowCount = math.max(1, sortedLayerKeys.length);
-    final canvasHeight = math.max(
-      widget.height - 96,
-      _padY * 2 + rowCount * _nodeHeight + math.max(0, rowCount - 1) * _vGap,
-    );
 
+    var cursorY = _padY;
     final rects = <UuidValue, Rect>{};
-    for (var rowIdx = 0; rowIdx < sortedLayerKeys.length; rowIdx++) {
-      final rowNodes = grouped[sortedLayerKeys[rowIdx]]!;
-      final rowWidth =
-          rowNodes.length * _nodeWidth +
-          math.max(0, rowNodes.length - 1) * _hGap;
-      final startX = (canvasWidth - rowWidth) / 2;
-      final topY = _padY + rowIdx * (_nodeHeight + _vGap);
-      for (var colIdx = 0; colIdx < rowNodes.length; colIdx++) {
-        final node = rowNodes[colIdx];
-        final id = node.id;
-        if (id != null) {
-          rects[id] = Rect.fromLTWH(
-            startX + colIdx * (_nodeWidth + _hGap),
-            topY,
-            _nodeWidth,
-            _nodeHeight,
-          );
+    for (var tierIdx = 0; tierIdx < wrappedTiers.length; tierIdx++) {
+      if (tierIdx > 0) cursorY += _vGap;
+      final subRows = wrappedTiers[tierIdx];
+      for (var subIdx = 0; subIdx < subRows.length; subIdx++) {
+        if (subIdx > 0) cursorY += _subRowGap;
+        final rowNodes = subRows[subIdx];
+        final rowWidth =
+            rowNodes.length * _nodeWidth +
+            math.max(0, rowNodes.length - 1) * _hGap;
+        final startX = (canvasWidth - rowWidth) / 2;
+        for (var colIdx = 0; colIdx < rowNodes.length; colIdx++) {
+          final node = rowNodes[colIdx];
+          final id = node.id;
+          if (id != null) {
+            rects[id] = Rect.fromLTWH(
+              startX + colIdx * (_nodeWidth + _hGap),
+              cursorY,
+              _nodeWidth,
+              _nodeHeight,
+            );
+          }
         }
+        cursorY += _nodeHeight;
       }
     }
+    final canvasHeight = math.max(widget.height - 96, cursorY + _padY);
 
     return _GraphLayout(
       width: canvasWidth,
@@ -300,6 +333,21 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     final primaryIdByEntity = <UuidValue, EntityIdentifier>{};
     for (final ident in graph.identifiers) {
       primaryIdByEntity.putIfAbsent(ident.entityId, () => ident);
+    }
+    _lastLayout = layout;
+
+    final normalizedSearch = _nodeSearchQuery.trim().toLowerCase();
+    final matchedNodeIds = <UuidValue>{};
+    if (normalizedSearch.isNotEmpty) {
+      for (final entry in layout.nodeById.entries) {
+        final node = entry.value;
+        final idVal = primaryIdByEntity[entry.key]?.value ?? '';
+        if (node.canonicalName.toLowerCase().contains(normalizedSearch) ||
+            node.primaryJurisdiction.toLowerCase().contains(normalizedSearch) ||
+            idVal.toLowerCase().contains(normalizedSearch)) {
+          matchedNodeIds.add(entry.key);
+        }
+      }
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -385,6 +433,124 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    SizedBox(
+                      width: 170,
+                      height: 28,
+                      child: TextField(
+                        controller: _nodeSearchController,
+                        style: TextStyle(color: colors.text, fontSize: 11.5),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Find node…',
+                          hintStyle: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 11.5,
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            size: 14,
+                            color: colors.textMuted,
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 26,
+                            minHeight: 24,
+                          ),
+                          suffixIcon: normalizedSearch.isEmpty
+                              ? null
+                              : IconButton(
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 22,
+                                    minHeight: 22,
+                                  ),
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 13,
+                                    color: colors.textMuted,
+                                  ),
+                                  onPressed: () {
+                                    _nodeSearchController.clear();
+                                    setState(() => _nodeSearchQuery = '');
+                                    _resetView();
+                                  },
+                                ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 5,
+                          ),
+                          filled: true,
+                          fillColor: colors.bg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: BorderSide(color: colors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: BorderSide(
+                              color: normalizedSearch.isNotEmpty
+                                  ? colors.success
+                                  : colors.border,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: BorderSide(color: colors.accent),
+                          ),
+                        ),
+                        onChanged: (value) {
+                          setState(() => _nodeSearchQuery = value);
+                          final q = value.trim().toLowerCase();
+                          final activeLayout = _lastLayout;
+                          if (q.isNotEmpty && activeLayout != null) {
+                            for (final entry in activeLayout.nodeById.entries) {
+                              final n = entry.value;
+                              final idVal =
+                                  primaryIdByEntity[entry.key]?.value ?? '';
+                              if (n.canonicalName.toLowerCase().contains(q) ||
+                                  n.primaryJurisdiction
+                                      .toLowerCase()
+                                      .contains(q) ||
+                                  idVal.toLowerCase().contains(q)) {
+                                _centerOnNode(entry.key, activeLayout);
+                                break;
+                              }
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                    if (normalizedSearch.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (matchedNodeIds.isNotEmpty
+                                  ? colors.success
+                                  : colors.textMuted)
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: (matchedNodeIds.isNotEmpty
+                                    ? colors.success
+                                    : colors.border)
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Text(
+                          matchedNodeIds.isEmpty
+                              ? '0 matches'
+                              : '${matchedNodeIds.length} match${matchedNodeIds.length == 1 ? '' : 'es'}',
+                          style: TextStyle(
+                            color: matchedNodeIds.isNotEmpty
+                                ? colors.success
+                                : colors.textMuted,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     InkWell(
                       onTap: () => _exportVectorSvg(isDark),
                       borderRadius: BorderRadius.circular(6),
@@ -576,6 +742,11 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
                                       primaryIdentifier:
                                           primaryIdByEntity[entry.key],
                                       personBorderColor: personBorderColor,
+                                      isSearchMatch:
+                                          matchedNodeIds.contains(entry.key),
+                                      isDimmedBySearch:
+                                          normalizedSearch.isNotEmpty &&
+                                          !matchedNodeIds.contains(entry.key),
                                     ),
                                   ),
                                 ),
@@ -737,43 +908,59 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
     required OwnershipStakeDto? stake,
     required EntityIdentifier? primaryIdentifier,
     required Color personBorderColor,
+    bool isSearchMatch = false,
+    bool isDimmedBySearch = false,
   }) {
     final isPerson = node.entityKind == EntityKind.naturalPerson;
     final isSuppressed = node.privacySuppressed;
-    final borderColor = isFocus
-        ? colors.accent
-        : isPerson
-            ? personBorderColor.withValues(alpha: 0.75)
-            : colors.border;
+    final borderColor = isSearchMatch
+        ? colors.success
+        : isFocus
+            ? colors.accent
+            : isPerson
+                ? personBorderColor.withValues(alpha: 0.75)
+                : colors.border;
 
-    final bgColor = isFocus
-        ? colors.accent.withValues(alpha: 0.14)
-        : colors.surface;
+    final bgColor = isSearchMatch
+        ? colors.success.withValues(alpha: 0.16)
+        : isFocus
+            ? colors.accent.withValues(alpha: 0.14)
+            : colors.surface;
 
     final radius = isPerson ? 18.0 : 10.0;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: node.id == null ? null : () => widget.onSelectNode(node.id!),
-        borderRadius: BorderRadius.circular(radius),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: borderColor,
-              width: isFocus ? 2.0 : 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 160),
+      opacity: isDimmedBySearch ? 0.34 : 1.0,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: node.id == null ? null : () => widget.onSelectNode(node.id!),
+          borderRadius: BorderRadius.circular(radius),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(
+                color: borderColor,
+                width: isSearchMatch ? 2.4 : (isFocus ? 2.0 : 1.2),
               ),
-            ],
-          ),
+              boxShadow: [
+                if (isSearchMatch)
+                  BoxShadow(
+                    color: colors.success.withValues(alpha: 0.32),
+                    blurRadius: 12,
+                    spreadRadius: 1,
+                  )
+                else
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+              ],
+            ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -867,6 +1054,7 @@ class _InteractiveOwnershipGraphState extends State<InteractiveOwnershipGraph> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

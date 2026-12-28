@@ -15,10 +15,27 @@ enum GraphEdgeFilter {
 class GraphSvgExporter {
   const GraphSvgExporter._();
 
+  static const int maxNodesPerRow = 4;
   static const double _nodeWidth = 238;
   static const double _nodeHeight = 112;
   static const double _hGap = 28;
-  static const double _vGap = 78;
+  static const double _vGap = 86;
+  static const double _subRowGap = 36;
+
+  /// Splits a wide logical tier (> [maxPerRow] nodes) into wrapped sub-rows
+  /// so corporate trees with 10-30 subsidiaries render as a clean compact grid.
+  static List<List<CanonicalEntity>> wrapLayerRows(
+    List<CanonicalEntity> nodes, {
+    int maxPerRow = maxNodesPerRow,
+  }) {
+    if (nodes.length <= maxPerRow) return [nodes];
+    final rows = <List<CanonicalEntity>>[];
+    for (var i = 0; i < nodes.length; i += maxPerRow) {
+      final end = math.min(i + maxPerRow, nodes.length);
+      rows.add(nodes.sublist(i, end));
+    }
+    return rows;
+  }
   static const double _padX = 48;
   static const double _padTop = 64;
   static const double _padBottom = 56;
@@ -155,43 +172,48 @@ class GraphSvgExporter {
       });
     }
 
-    final maxCols = grouped.values.fold<int>(
+    final wrappedTiers = <List<List<CanonicalEntity>>>[
+      for (final key in sortedLayerKeys) wrapLayerRows(grouped[key]!),
+    ];
+    final maxCols = wrappedTiers.fold<int>(
       1,
-      (best, list) => math.max(best, list.length),
+      (best, subRows) => subRows.fold<int>(
+        best,
+        (b, r) => math.max(b, r.length),
+      ),
     );
     final width = math.max(
       760.0,
       _padX * 2 + maxCols * _nodeWidth + math.max(0, maxCols - 1) * _hGap,
     );
-    final rowCount = math.max(1, sortedLayerKeys.length);
-    final height = math.max(
-      420.0,
-      _padTop +
-          _padBottom +
-          rowCount * _nodeHeight +
-          math.max(0, rowCount - 1) * _vGap,
-    );
 
+    var cursorY = _padTop;
     final rects = <UuidValue, _SvgRect>{};
-    for (var rowIdx = 0; rowIdx < sortedLayerKeys.length; rowIdx++) {
-      final rowNodes = grouped[sortedLayerKeys[rowIdx]]!;
-      final rowWidth = rowNodes.length * _nodeWidth +
-          math.max(0, rowNodes.length - 1) * _hGap;
-      final startX = (width - rowWidth) / 2;
-      final topY = _padTop + rowIdx * (_nodeHeight + _vGap);
-      for (var colIdx = 0; colIdx < rowNodes.length; colIdx++) {
-        final node = rowNodes[colIdx];
-        final id = node.id;
-        if (id != null) {
-          rects[id] = _SvgRect(
-            startX + colIdx * (_nodeWidth + _hGap),
-            topY,
-            _nodeWidth,
-            _nodeHeight,
-          );
+    for (var tierIdx = 0; tierIdx < wrappedTiers.length; tierIdx++) {
+      if (tierIdx > 0) cursorY += _vGap;
+      final subRows = wrappedTiers[tierIdx];
+      for (var subIdx = 0; subIdx < subRows.length; subIdx++) {
+        if (subIdx > 0) cursorY += _subRowGap;
+        final rowNodes = subRows[subIdx];
+        final rowWidth = rowNodes.length * _nodeWidth +
+            math.max(0, rowNodes.length - 1) * _hGap;
+        final startX = (width - rowWidth) / 2;
+        for (var colIdx = 0; colIdx < rowNodes.length; colIdx++) {
+          final node = rowNodes[colIdx];
+          final id = node.id;
+          if (id != null) {
+            rects[id] = _SvgRect(
+              startX + colIdx * (_nodeWidth + _hGap),
+              cursorY,
+              _nodeWidth,
+              _nodeHeight,
+            );
+          }
         }
+        cursorY += _nodeHeight;
       }
     }
+    final height = math.max(420.0, cursorY + _padBottom);
 
     // Palette matching Zylvani UI Mono Dark / Light.
     final bg = isDark ? '#0B0D11' : '#F8FAFC';

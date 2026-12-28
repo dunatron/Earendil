@@ -22,6 +22,9 @@ transparency:
   - getOwnershipDiff:
   - listWatchlist:
   - toggleWatchlist:
+  - updateWatchlistNote:
+  - screenEntitySanctions:
+  - screenAdHocName:
   - ingestAuAsicCsv:
   - reconcileCrossRegistryEntity:
   - expandCorporateTree:
