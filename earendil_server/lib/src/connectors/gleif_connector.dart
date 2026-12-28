@@ -170,6 +170,50 @@ class GleifConnector implements RegistryConnector {
     );
   }
 
+  /// Queries GLEIF specifically by `filter[entity.legalName]` for high-precision
+  /// cross-registry entity reconciliation (avoids `filter[fulltext]` suffix noise).
+  Future<ConnectorFetchResult> searchByLegalName({
+    required String legalName,
+    String? country,
+    int limit = 8,
+  }) async {
+    final trimmed = legalName.trim();
+    final now = DateTime.now().toUtc();
+    if (trimmed.isEmpty) {
+      return _emptyResult('$baseUrl/lei-records', now);
+    }
+
+    final cappedLimit = limit.clamp(1, 25);
+    final params = <String, String>{
+      'filter[entity.legalName]': trimmed,
+      'page[size]': '$cappedLimit',
+    };
+    if (country != null && country.trim().length == 2) {
+      params['filter[entity.legalAddress.country]'] =
+          country.trim().toUpperCase();
+    }
+
+    final uri = Uri.parse('$baseUrl/lei-records').replace(
+      queryParameters: params,
+    );
+    final response = await _get(uri);
+    if (response == null || response.statusCode != 200) {
+      return _emptyResult(uri.toString(), now);
+    }
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    final entities = _parseRecordList(decoded['data']);
+    return ConnectorFetchResult(
+      sourceRegistry: registryId,
+      sourceUrl: uri.toString(),
+      licenseId: licenseId,
+      observedAt: now,
+      rawPayloadJson: response.body,
+      payloadSha256: _sha256(response.body),
+      entities: entities,
+    );
+  }
+
   @override
   Future<ConnectorFetchResult> fetchRelationships(
     NormalizedIdentifier identifier,

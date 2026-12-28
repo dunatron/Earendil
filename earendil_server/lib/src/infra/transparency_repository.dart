@@ -579,8 +579,8 @@ class TransparencyRepository {
 
     // 2. If entity has a US CIK (or is a US corporate) without an LEI, query GLEIF.
     if (!hasLei && (hasCik || normJur == 'US')) {
-      final gleifRes = await gleif.searchByName(
-        query: entity.canonicalName,
+      final gleifRes = await gleif.searchByLegalName(
+        legalName: entity.canonicalName,
         country: normJur == 'GLOBAL' ? null : normJur,
         limit: 8,
       );
